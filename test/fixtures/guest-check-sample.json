@@ -1,0 +1,54 @@
+{
+  "email": "example.com",
+  "score": 77,
+  "status": "Medium Risk",
+  "decision": "TEST BEFORE SENDING",
+  "bounceRisk": "Medium",
+  "addons": [
+    {
+      "key": "domainIntelligence",
+      "title": "Domain Intelligence",
+      "status": "warning",
+      "score": 80,
+      "summary": "Domain authentication has gaps that can hurt inbox placement",
+      "details": {
+        "mxRecords": [
+          "mx1.example.com",
+          "mx2.example.com"
+        ],
+        "spf": "v=spf1 ip4:192.0.2.10/32 include:_spf.example.net ~all",
+        "dmarc": "v=DMARC1; p=reject; pct=100; rua=mailto:dmarc-reports@example.com",
+        "dkim": null
+      },
+      "recommendations": [
+        "Configure DKIM signing for your sending domain"
+      ]
+    },
+    {
+      "key": "blacklistMonitor",
+      "title": "Blacklist Monitor",
+      "status": "warning",
+      "score": 50,
+      "summary": "No sending IP provided \u2014 blacklist check skipped",
+      "details": {},
+      "recommendations": [
+        "Provide your sending IP address for reputation monitoring"
+      ]
+    },
+    {
+      "key": "listRisk",
+      "title": "List Risk",
+      "status": "healthy",
+      "score": 100,
+      "summary": "Lead looks like a quality B2B contact",
+      "details": {
+        "roleBased": false,
+        "freeProvider": false,
+        "disposable": false,
+        "hasPersonalisation": true
+      },
+      "recommendations": []
+    }
+  ],
+  "note": "Sign up for full SMTP verification + 5 intelligence addons"
+}

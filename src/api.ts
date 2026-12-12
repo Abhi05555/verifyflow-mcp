@@ -1,0 +1,176 @@
+// Thin HTTP client for the two production endpoints this server uses:
+//   POST /v1/verify    (API key, metered)  — see the VerifyFlow API documentation
+//   POST /guest-check  (no auth, free)
+// Every HTTP outcome is mapped to one of three kinds, so callers never interpret
+// status codes themselves. Nothing that reaches a caller contains the API key.
+
+import { redactIpLiterals } from './redact.js';
+
+export const USER_AGENT = 'verifyflow-mcp/0.1.0';
+
+export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
+
+/** Outcome of one HTTP attempt against /v1/verify. */
+export type VerifyAttempt =
+  /** 200: a verdict (charged or not, per body.charged). */
+  | { kind: 'ok'; body: Record<string, unknown> }
+  /** Nothing was charged; the same Idempotency-Key may be retried after retryAfterMs. */
+  | { kind: 'retry'; code: string; message: string; retryAfterMs: number }
+  /** Nothing was charged; retrying will not help. stopBatch: no other email can succeed either. */
+  | { kind: 'fatal'; code: string; message: string; stopBatch: boolean };
+
+export class CancelledError extends Error {
+  constructor() { super('Cancelled by the client'); this.name = 'CancelledError'; }
+}
+
+// Our own wording per documented error code (VerifyFlow API documentation). The server's text is
+// used only as a fallback, with IP literals removed.
+const FATAL_MESSAGES: Record<string, { message: string; stopBatch: boolean }> = {
+  email_required: { message: 'No email address was given.', stopBatch: false },
+  invalid_email: { message: 'Not a valid email address. Not charged.', stopBatch: false },
+  invalid_idempotency_key: { message: 'The idempotency key may only use letters, digits, "_", "-", "." and ":" (1-128 characters).', stopBatch: false },
+  malformed_json: { message: 'The request body was rejected as malformed.', stopBatch: false },
+  request_too_large: { message: 'The request was too large.', stopBatch: false },
+  idempotency_key_reused: { message: 'This idempotency key was already used for a different email. Use a new key.', stopBatch: false },
+  invalid_api_key: { message: 'The VerifyFlow API key was rejected (missing, malformed, unknown or revoked, or the account is disabled). Check VERIFYFLOW_API_KEY.', stopBatch: true },
+  insufficient_credits: { message: 'No VerifyFlow credits remaining. Buy credits in the app; nothing was charged.', stopBatch: true },
+  terms_acceptance_required: { message: 'Sign in to app.veriflowb2b.com and accept the updated Terms; the API is blocked until then. Nothing was charged.', stopBatch: true },
+  api_not_configured: { message: 'The VerifyFlow API is not enabled on this server.', stopBatch: true },
+  paid_actions_paused: { message: 'VerifyFlow has temporarily paused paid checks. Nothing was charged; try again later.', stopBatch: true },
+};
+
+const RETRY_DEFAULT_MS: Record<string, number> = {
+  rate_limited: 60_000,
+  too_many_concurrent: 2_000,
+  request_in_progress: 5_000,
+  verification_unavailable: 30_000,
+  auth_unavailable: 5_000,
+};
+
+function parseRetryAfter(res: Response, body: Record<string, unknown> | null): number | null {
+  const h = res.headers.get('retry-after');
+  if (h && /^\d+$/.test(h.trim())) return Number(h.trim()) * 1000;
+  const b = body?.retry_after;
+  if (typeof b === 'number' && Number.isFinite(b) && b >= 0) return b * 1000;
+  return null;
+}
+
+async function readJson(res: Response): Promise<Record<string, unknown> | null> {
+  let text: string;
+  try { text = await res.text(); } catch { return null; }
+  try {
+    const v: unknown = JSON.parse(text);
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Map a non-200 /v1/verify response to an attempt outcome. Exported for tests. */
+export function classifyVerifyError(status: number, body: Record<string, unknown> | null, retryAfterMs: number | null): VerifyAttempt {
+  const code = typeof body?.code === 'string' ? body.code : `http_${status}`;
+  const serverText = typeof body?.error === 'string' ? redactIpLiterals(body.error) : `HTTP ${status}`;
+
+  const known = FATAL_MESSAGES[code];
+  if (known) return { kind: 'fatal', code, message: known.message, stopBatch: known.stopBatch };
+
+  if (status === 409 || status === 429 || status === 503 || status === 502 || status === 504 || status === 500) {
+    const def = RETRY_DEFAULT_MS[code] ?? 5_000;
+    const messages: Record<string, string> = {
+      rate_limited: 'Account rate limit reached (60 requests/minute).',
+      too_many_concurrent: 'Too many concurrent requests on this account.',
+      request_in_progress: 'The same request is still running on the server.',
+      verification_unavailable: 'Verification service temporarily unavailable.',
+      auth_unavailable: 'Account check temporarily unavailable.',
+    };
+    return { kind: 'retry', code, message: (messages[code] ?? serverText) + ' Nothing charged.', retryAfterMs: retryAfterMs ?? def };
+  }
+  if (status === 401) return { kind: 'fatal', code: 'invalid_api_key', message: FATAL_MESSAGES.invalid_api_key!.message, stopBatch: true };
+  if (status === 402) return { kind: 'fatal', code: 'insufficient_credits', message: FATAL_MESSAGES.insufficient_credits!.message, stopBatch: true };
+  if (status === 428) return { kind: 'fatal', code: 'terms_acceptance_required', message: FATAL_MESSAGES.terms_acceptance_required!.message, stopBatch: true };
+  return { kind: 'fatal', code, message: `${serverText} Not charged.`, stopBatch: false };
+}
+
+export interface ApiOptions {
+  apiUrl: string;
+  apiKey: string | null;
+  requestTimeoutMs: number;
+  fetch?: FetchLike;
+}
+
+export class VerifyFlowApi {
+  private readonly fetchImpl: FetchLike;
+  constructor(private readonly opts: ApiOptions) {
+    this.fetchImpl = opts.fetch ?? ((url, init) => fetch(url, init));
+  }
+
+  get hasApiKey(): boolean { return this.opts.apiKey !== null; }
+
+  /** One attempt at POST /v1/verify. Throws CancelledError only when `signal` aborts. */
+  async verifyOnce(email: string, idempotencyKey: string, signal?: AbortSignal, timeoutMs?: number): Promise<VerifyAttempt> {
+    if (!this.opts.apiKey) {
+      return { kind: 'fatal', code: 'api_key_missing', message: 'VERIFYFLOW_API_KEY is not set. Create a key in VerifyFlow → Settings → Developer.', stopBatch: true };
+    }
+    if (signal?.aborted) throw new CancelledError();
+    const timeout = AbortSignal.timeout(Math.min(this.opts.requestTimeoutMs, timeoutMs ?? Infinity));
+    const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    let res: Response;
+    try {
+      res = await this.fetchImpl(`${this.opts.apiUrl}/v1/verify`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-API-Key': this.opts.apiKey,
+          'Idempotency-Key': idempotencyKey,
+          'User-Agent': USER_AGENT,
+        },
+        body: JSON.stringify({ email }),
+        signal: combined,
+      });
+    } catch {
+      if (signal?.aborted) throw new CancelledError();
+      // Timeout or network failure: the server may or may not have finished. Retrying
+      // with the same Idempotency-Key is safe: a finished request is replayed, not re-charged.
+      if (timeout.aborted) return { kind: 'retry', code: 'timeout', message: 'The request timed out. Nothing is charged twice on retry.', retryAfterMs: 2_000 };
+      return { kind: 'retry', code: 'network_error', message: 'Could not reach VerifyFlow. Nothing is charged twice on retry.', retryAfterMs: 2_000 };
+    }
+    const body = await readJson(res);
+    if (res.status === 200) {
+      if (!body || typeof body.final_bucket !== 'string' || typeof body.charged !== 'boolean') {
+        // Unknown body shape: billing state unknown, so a retry (which replays) is the only safe step.
+        return { kind: 'retry', code: 'malformed_response', message: 'VerifyFlow returned an unexpected response.', retryAfterMs: 2_000 };
+      }
+      return { kind: 'ok', body };
+    }
+    return classifyVerifyError(res.status, body, parseRetryAfter(res, body));
+  }
+
+  /** POST /guest-check. Free, unauthenticated: the API key is deliberately not sent. */
+  async guestCheck(target: { domain: string } | { email: string }, signal?: AbortSignal):
+    Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; code: string; message: string; retryAfterMs?: number }> {
+    const timeout = AbortSignal.timeout(this.opts.requestTimeoutMs);
+    const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    let res: Response;
+    try {
+      res = await this.fetchImpl(`${this.opts.apiUrl}/guest-check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'User-Agent': USER_AGENT },
+        body: JSON.stringify(target),
+        signal: combined,
+      });
+    } catch {
+      if (signal?.aborted) throw new CancelledError();
+      return timeout.aborted
+        ? { ok: false, code: 'timeout', message: 'The domain check timed out.' }
+        : { ok: false, code: 'network_error', message: 'Could not reach VerifyFlow.' };
+    }
+    const body = await readJson(res);
+    if (res.status === 200 && body && Array.isArray(body.addons)) return { ok: true, body };
+    if (res.status === 429) {
+      return { ok: false, code: 'rate_limited', message: 'Free domain checks are limited to 30 per minute per IP address.', retryAfterMs: parseRetryAfter(res, body) ?? 60_000 };
+    }
+    if (res.status === 200) return { ok: false, code: 'malformed_response', message: 'VerifyFlow returned an unexpected response.' };
+    const text = typeof body?.error === 'string' ? redactIpLiterals(body.error) : `HTTP ${res.status}`;
+    return { ok: false, code: `http_${res.status}`, message: `Domain check failed: ${text}` };
+  }
+}

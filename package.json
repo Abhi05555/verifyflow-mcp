@@ -1,0 +1,62 @@
+{
+  "name": "verifyflow-mcp",
+  "version": "0.1.0",
+  "description": "VerifyFlow B2B MCP: email verification and free domain checks for Claude, Cursor and other MCP clients",
+  "mcpName": "com.veriflowb2b/verifyflow",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "email-verification",
+    "email-validation",
+    "verifyflow",
+    "deliverability",
+    "claude",
+    "cursor"
+  ],
+  "homepage": "https://github.com/Abhi05555/verifyflow-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/Abhi05555/verifyflow-mcp/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Abhi05555/verifyflow-mcp.git"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "VerifyFlow B2B",
+    "url": "https://veriflowb2b.com"
+  },
+  "type": "module",
+  "bin": {
+    "verifyflow-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test test/*.test.ts",
+    "check:release": "node scripts/check-release.mjs",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm test && npm run check:release"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.5.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.5.0",
+    "@types/node": "22.20.8",
+    "typescript": "7.0.2"
+  }
+}

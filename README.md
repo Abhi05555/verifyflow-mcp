@@ -1,0 +1,159 @@
+# VerifyFlow B2B MCP
+
+An MCP server that lets Claude, Cursor and other MCP clients verify B2B email addresses and check a domain's
+email setup with [VerifyFlow](https://veriflowb2b.com). It runs locally over stdio and calls the public VerifyFlow API.
+
+| Tool | What it does | Cost |
+|---|---|---|
+| `verify_email` | Verifies one address: classification, reason, reason code, risk flags (role, disposable, spam trap, low quality), evidence and credits used. | 1 credit for SAFE, CATCH_ALL or DEAD. UNKNOWN and errors are free. |
+| `verify_emails` | Verifies up to 100 addresses per call, one API check each, within your account's rate limits. Returns per-address results, totals and credits actually used. | Same rule, per address. |
+| `check_domain` | Free DNS check: MX, SPF, DMARC (with policy), DKIM (default selector), domain health score, free-provider and disposable indicators, sending recommendation. | Free. No API key needed. |
+
+`verify_emails` is for short lists. For CSV files or large lists, use Bulk Verification in the
+[VerifyFlow app](https://app.veriflowb2b.com).
+
+## Requirements
+
+- Node.js 22 or later.
+- A VerifyFlow account with credits and the current Terms accepted.
+- An API key: in the app, open **Settings → Developer → Create key**. The full key (`vf_live_…`) is shown once.
+
+## Install
+
+Set the key once in your shell, so it is not typed into commands or kept in shell history:
+
+```bash
+read -rsp 'VerifyFlow API key: ' VERIFYFLOW_API_KEY && export VERIFYFLOW_API_KEY && echo
+```
+
+**Claude Code**
+
+```bash
+claude mcp add verifyflow -e VERIFYFLOW_API_KEY="$VERIFYFLOW_API_KEY" -- npx -y verifyflow-mcp
+```
+
+**Claude Desktop**: Settings → Developer → Edit Config, add the server, then restart Claude Desktop.
+
+```json
+{
+  "mcpServers": {
+    "verifyflow": {
+      "command": "npx",
+      "args": ["-y", "verifyflow-mcp"],
+      "env": { "VERIFYFLOW_API_KEY": "vf_live_…" }
+    }
+  }
+}
+```
+
+**Cursor**: add the same `mcpServers` entry to `~/.cursor/mcp.json`. Use the global file rather than a
+project's `.cursor/mcp.json`, so the key is never committed to a repository.
+
+**Other MCP clients**: command `npx`, arguments `-y verifyflow-mcp`, and `VERIFYFLOW_API_KEY` in the environment.
+
+## Classifications
+
+| Classification | Meaning | Charged |
+|---|---|---|
+| `SAFE` | The mailbox accepted the address and a control address on the same mail server was rejected. Safe to send. | yes |
+| `CATCH_ALL` | The domain accepts every address, so this mailbox cannot be confirmed. | yes |
+| `UNKNOWN` | No conclusive answer (temporary error, timeout, block, disposable or spam-trap pattern). | **no** |
+| `DEAD` | The address or its domain does not accept mail. Do not send. | yes |
+
+Some accounts may still receive the older `PROTECTED` or `RISKY` classifications. Whether a result was charged
+always comes from the API's own `charged` field.
+
+## Long lists and client timeouts
+
+MCP clients stop a tool call that runs too long. Progress updates do not always extend that limit. So each
+`verify_emails` call returns within its **time budget**: 45 seconds by default. Addresses it did not reach are
+listed as `not_attempted` (not charged) with `time_budget_reached: true`. To continue, call again with the same
+list: finished addresses come back instantly from the session cache, free, and the rest are checked. At the
+default 50 checks per minute, one call covers roughly 25–50 addresses, so 100 addresses take 2–4 calls.
+
+| Client | Guidance |
+|---|---|
+| Claude Code | The per-call limit is set by the `MCP_TOOL_TIMEOUT` environment variable (milliseconds), and progress does not extend it. To verify 100 addresses in one call, start Claude Code with `MCP_TOOL_TIMEOUT=300000` and add the server with `-e VERIFYFLOW_TIME_BUDGET_SECONDS=240`. Otherwise keep the default. |
+| Claude Desktop | We know of no documented setting to raise the tool-call limit. Keep the default budget and let Claude call again to continue. |
+| Cursor | We know of no documented setting to raise the tool-call limit. Keep the default budget and let Cursor call again to continue. |
+| Other clients | Many clients use the MCP SDK's default 60-second request timeout. Keep the default budget unless your client allows longer calls; then set `VERIFYFLOW_TIME_BUDGET_SECONDS` about 15 seconds below that limit. |
+
+`verify_email` uses the same budget. If your account's per-minute limit is already in use, it returns a
+`time_budget` error (nothing sent, nothing charged) instead of waiting past the client's limit.
+
+## Retries never charge twice
+
+Every check carries an idempotency key. VerifyFlow returns the stored result for a repeated key within 30 days,
+with no new check and no new charge.
+
+- **Default:** the key is the address plus the current UTC day. The same address on the same day, through either
+  tool, returns the earlier result, even after a timeout where the client never saw a response.
+- **`fresh: true`** forces a new, charged check.
+- **`batch_id`** (`verify_emails`) or **`idempotency_key`** (`verify_email`) sets the scope yourself.
+- A repeated result is marked `idempotent_replay: true`, with `replay_source`:
+  - `session_cache`: served by this MCP server from earlier in the session, with no API call.
+  - `api`: replayed by VerifyFlow.
+
+  Either way `credits_consumed` is 0, and `credits.replayed_already_charged` counts these results in batch totals.
+- Addresses are matched as written after trimming and removing `<…>`, with case kept. `Jane@` and `jane@` are
+  separate checks. Within one call, duplicates are detected case-insensitively and checked once.
+
+| Error | What happens | Charged |
+|---|---|---|
+| No credits (402), invalid key (401), Terms not accepted (428) | The batch stops; the rest are `not_attempted` | no |
+| Rate limited (429), in progress (409), unavailable (503), network timeout | Retried with the same key, honouring `Retry-After` | no second charge |
+| Invalid address (400) | Reported for that address; the batch continues | no |
+
+`charge_state: "unknown"` means an earlier attempt may have finished on the server. Calling again returns that
+result without charging again.
+
+## Domain checks: limitations
+
+`check_domain` uses VerifyFlow's free DNS check. Read its scores as a rough guide:
+
+- **The domain health score may be understated** (`score_reliability: "limited"`). DKIM is looked up only at the
+  `default` selector, and a miss costs 20 points. Most senders use other selectors, so DKIM is reported as
+  `status: "inconclusive"` rather than missing.
+- **The blacklist is not checked** by the free check and is reported as `checked: false`. The API's
+  `overall_score` still averages in a fixed 50/100 for it, so it cannot exceed about 83 and never returns
+  "SAFE TO SEND".
+- The check looks at DNS only. Use `verify_email` to check whether a mailbox exists.
+- Free checks are limited to 30 per minute per IP address.
+
+## Configuration
+
+| Variable | Default | Notes |
+|---|---|---|
+| `VERIFYFLOW_API_KEY` | none | Required for `verify_email` and `verify_emails`. |
+| `VERIFYFLOW_TIME_BUDGET_SECONDS` | 45 | 10–3600. See the client guidance above. |
+| `VERIFYFLOW_MAX_PER_MINUTE` | 50 | 1–60. The API allows 60 per minute per account; the default leaves headroom for the app. |
+| `VERIFYFLOW_MAX_CONCURRENCY` | 5 | 1–5, the API's per-account limit. |
+| `VERIFYFLOW_TIMEOUT_MS` | 60000 | Per HTTP request. |
+| `VERIFYFLOW_EMAIL_DEADLINE_MS` | 180000 | Upper bound per address, retries included. |
+| `VERIFYFLOW_API_URL` | VerifyFlow production API | Must be https (http only for localhost). For testing. |
+
+## Privacy and security
+
+- The API key is sent only in the `X-API-Key` header, only over https, and only to the configured API. It is never
+  logged, never returned in a tool result and never included in an error message. `check_domain` does not send it.
+- IP addresses of VerifyFlow's verification infrastructure are removed from every verification result.
+- stdout carries only MCP protocol messages. Diagnostics go to stderr.
+- Report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
+
+## Development
+
+```bash
+npm ci
+npm test                 # build + unit, in-process MCP and stdio end-to-end tests (mocked API, no credits)
+npm run check:release    # metadata, package contents, secret and IP scan
+npx @modelcontextprotocol/inspector --cli node dist/index.js --method tools/list
+```
+
+Built on the official MCP TypeScript SDK v2 (`@modelcontextprotocol/server`). It serves both 2025-era clients and
+2026-07-28 clients.
+
+## License
+
+The source code in this repository, the VerifyFlow B2B MCP wrapper, is released under the [MIT License](LICENSE).
+The license covers this repository only. Use of the VerifyFlow service and API is governed by the
+[VerifyFlow Terms](https://veriflowb2b.com/terms), and the VerifyFlow name and logo are not licensed.

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.veriflowb2b/verifyflow",
+  "title": "VerifyFlow B2B MCP",
+  "description": "Verify B2B email addresses and check domain email setup with VerifyFlow.",
+  "websiteUrl": "https://veriflowb2b.com",
+  "repository": {
+    "url": "https://github.com/Abhi05555/verifyflow-mcp",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "verifyflow-mcp",
+      "version": "0.1.0",
+      "runtimeHint": "npx",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        {
+          "name": "VERIFYFLOW_API_KEY",
+          "description": "VerifyFlow API key (Settings > Developer in app.veriflowb2b.com). Needed for email verification; the domain check works without it.",
+          "isRequired": true,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "VERIFYFLOW_TIME_BUDGET_SECONDS",
+          "description": "Seconds a tool call may run before returning partial results (default 45). Raise only if your MCP client allows longer tool calls.",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "number",
+          "default": "45"
+        }
+      ]
+    }
+  ]
+}
