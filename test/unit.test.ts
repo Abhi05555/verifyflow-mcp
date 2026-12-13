@@ -74,7 +74,17 @@ test('error mapping covers every documented /v1/verify error', () => {
   }
   // Server Retry-After wins over the default.
   assert.equal((classifyVerifyError(429, { code: 'rate_limited' }, 7000) as any).retryAfterMs, 7000);
-  assert.equal((classifyVerifyError(429, { code: 'rate_limited' }, null) as any).retryAfterMs, 60000);
+  // Without Retry-After: 30 s (v0.1.0 also waited 30 s: a 60 s default capped at 30 s).
+  assert.equal((classifyVerifyError(429, { code: 'rate_limited' }, null) as any).retryAfterMs, 30000);
+  // Charge state: only a 429 or a code returned before any check runs proves nothing was charged.
+  const may = (status: number, body: any) => (classifyVerifyError(status, body, null) as any).mayHaveCharged;
+  assert.equal(may(429, { code: 'rate_limited' }), false);
+  assert.equal(may(429, null), false);
+  // Treated conservatively: this response is not taken as proof that nothing was charged.
+  assert.equal(may(503, { code: 'verification_unavailable', charged: false }), true);
+  assert.equal(may(503, { code: 'auth_unavailable' }), false);
+  assert.equal(may(409, { code: 'request_in_progress' }), true);
+  for (const st of [500, 502, 503, 504]) assert.equal(may(st, null), true, `${st} without a code`);
 });
 
 test('shapeVerification: credits follow the server, replays cost nothing now', () => {

@@ -1,6 +1,6 @@
 {
   "name": "verifyflow-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "VerifyFlow B2B MCP: email verification and free domain checks for Claude, Cursor and other MCP clients",
   "mcpName": "com.veriflowb2b/verifyflow",
   "keywords": [

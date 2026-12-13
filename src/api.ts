@@ -2,11 +2,12 @@
 //   POST /v1/verify    (API key, metered)  — see the VerifyFlow API documentation
 //   POST /guest-check  (no auth, free)
 // Every HTTP outcome is mapped to one of three kinds, so callers never interpret
-// status codes themselves. Nothing that reaches a caller contains the API key.
+// status codes themselves. Nothing that reaches a caller contains the API key, and redirects are
+// never followed, so the key is only ever sent to the configured API URL.
 
-import { redactIpLiterals } from './redact.js';
+import { redactIpLiterals, redactSecrets } from './redact.js';
 
-export const USER_AGENT = 'verifyflow-mcp/0.1.0';
+export const USER_AGENT = 'verifyflow-mcp/0.1.1';
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -14,17 +15,20 @@ export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 export type VerifyAttempt =
   /** 200: a verdict (charged or not, per body.charged). */
   | { kind: 'ok'; body: Record<string, unknown> }
-  /** Nothing was charged; the same Idempotency-Key may be retried after retryAfterMs. */
-  | { kind: 'retry'; code: string; message: string; retryAfterMs: number }
-  /** Nothing was charged; retrying will not help. stopBatch: no other email can succeed either. */
-  | { kind: 'fatal'; code: string; message: string; stopBatch: boolean };
+  /**
+   * No verdict; the same Idempotency-Key may be retried after retryAfterMs. mayHaveCharged: the
+   * server may have completed (and charged) the request; a retry with the same key replays it.
+   */
+  | { kind: 'retry'; code: string; message: string; retryAfterMs: number; mayHaveCharged: boolean }
+  /** Retrying will not help. stopBatch: no other email can succeed either. */
+  | { kind: 'fatal'; code: string; message: string; stopBatch: boolean; mayHaveCharged?: boolean };
 
 export class CancelledError extends Error {
   constructor() { super('Cancelled by the client'); this.name = 'CancelledError'; }
 }
 
 // Our own wording per documented error code (VerifyFlow API documentation). The server's text is
-// used only as a fallback, with IP literals removed.
+// used only as a fallback, with IP literals and credentials removed.
 const FATAL_MESSAGES: Record<string, { message: string; stopBatch: boolean }> = {
   email_required: { message: 'No email address was given.', stopBatch: false },
   invalid_email: { message: 'Not a valid email address. Not charged.', stopBatch: false },
@@ -39,17 +43,29 @@ const FATAL_MESSAGES: Record<string, { message: string; stopBatch: boolean }> = 
   paid_actions_paused: { message: 'VerifyFlow has temporarily paused paid checks. Nothing was charged; try again later.', stopBatch: true },
 };
 
+// Used only when the server gives no Retry-After. An explicit Retry-After is always honoured.
 const RETRY_DEFAULT_MS: Record<string, number> = {
-  rate_limited: 60_000,
+  rate_limited: 30_000,
   too_many_concurrent: 2_000,
   request_in_progress: 5_000,
   verification_unavailable: 30_000,
   auth_unavailable: 5_000,
 };
 
+// Retryable codes that are returned before any check runs, so nothing was charged. Every other
+// retryable response, including verification_unavailable and any charged:false field, is treated
+// conservatively as possibly charged; a retry with the same key resolves it without a second charge.
+const NOT_CHARGED_RETRY = new Set(['rate_limited', 'too_many_concurrent', 'auth_unavailable']);
+
+const MAY_HAVE_CHARGED_NOTE = ' The server may have completed (and charged) this check; retrying with the same idempotency key within 30 days returns it without a second charge.';
+
 function parseRetryAfter(res: Response, body: Record<string, unknown> | null): number | null {
-  const h = res.headers.get('retry-after');
-  if (h && /^\d+$/.test(h.trim())) return Number(h.trim()) * 1000;
+  const h = res.headers.get('retry-after')?.trim();
+  if (h && /^\d+$/.test(h)) return Number(h) * 1000;
+  if (h) {
+    const at = Date.parse(h); // HTTP-date form
+    if (Number.isFinite(at)) return Math.max(0, at - Date.now());
+  }
   const b = body?.retry_after;
   if (typeof b === 'number' && Number.isFinite(b) && b >= 0) return b * 1000;
   return null;
@@ -69,13 +85,16 @@ async function readJson(res: Response): Promise<Record<string, unknown> | null> 
 /** Map a non-200 /v1/verify response to an attempt outcome. Exported for tests. */
 export function classifyVerifyError(status: number, body: Record<string, unknown> | null, retryAfterMs: number | null): VerifyAttempt {
   const code = typeof body?.code === 'string' ? body.code : `http_${status}`;
-  const serverText = typeof body?.error === 'string' ? redactIpLiterals(body.error) : `HTTP ${status}`;
+  const serverText = typeof body?.error === 'string' ? safeServerText(body.error) : `HTTP ${status}`;
 
   const known = FATAL_MESSAGES[code];
   if (known) return { kind: 'fatal', code, message: known.message, stopBatch: known.stopBatch };
 
-  if (status === 409 || status === 429 || status === 503 || status === 502 || status === 504 || status === 500) {
+  if (status === 409 || status === 429 || status >= 500) {
     const def = RETRY_DEFAULT_MS[code] ?? 5_000;
+    // Only a 429 or one of the codes above proves nothing was charged. A 500/502/504 or an
+    // undocumented 5xx can come from a gateway after the check completed.
+    const mayHaveCharged = !(status === 429 || NOT_CHARGED_RETRY.has(code));
     const messages: Record<string, string> = {
       rate_limited: 'Account rate limit reached (60 requests/minute).',
       too_many_concurrent: 'Too many concurrent requests on this account.',
@@ -83,13 +102,26 @@ export function classifyVerifyError(status: number, body: Record<string, unknown
       verification_unavailable: 'Verification service temporarily unavailable.',
       auth_unavailable: 'Account check temporarily unavailable.',
     };
-    return { kind: 'retry', code, message: (messages[code] ?? serverText) + ' Nothing charged.', retryAfterMs: retryAfterMs ?? def };
+    return { kind: 'retry', code, message: (messages[code] ?? serverText) + (mayHaveCharged ? MAY_HAVE_CHARGED_NOTE : ' Nothing charged.'),
+      retryAfterMs: retryAfterMs ?? def, mayHaveCharged };
   }
   if (status === 401) return { kind: 'fatal', code: 'invalid_api_key', message: FATAL_MESSAGES.invalid_api_key!.message, stopBatch: true };
   if (status === 402) return { kind: 'fatal', code: 'insufficient_credits', message: FATAL_MESSAGES.insufficient_credits!.message, stopBatch: true };
   if (status === 428) return { kind: 'fatal', code: 'terms_acceptance_required', message: FATAL_MESSAGES.terms_acceptance_required!.message, stopBatch: true };
   return { kind: 'fatal', code, message: `${serverText} Not charged.`, stopBatch: false };
 }
+
+/** Upstream text shown to the client: IP literals and credentials removed, length bounded. */
+function safeServerText(s: string): string {
+  return redactSecrets(redactIpLiterals(s)).slice(0, 300);
+}
+
+/** Any 3xx, or a fetch implementation that followed one anyway. */
+function isRedirect(res: Response): boolean {
+  return (res.status >= 300 && res.status < 400) || res.redirected;
+}
+
+const REDIRECT_MESSAGE = 'The VerifyFlow API URL answered with a redirect. It was not followed, so the API key was not sent anywhere else. Check VERIFYFLOW_API_URL.';
 
 export interface ApiOptions {
   apiUrl: string;
@@ -126,19 +158,25 @@ export class VerifyFlowApi {
         },
         body: JSON.stringify({ email }),
         signal: combined,
+        redirect: 'manual',
       });
     } catch {
       if (signal?.aborted) throw new CancelledError();
       // Timeout or network failure: the server may or may not have finished. Retrying
       // with the same Idempotency-Key is safe: a finished request is replayed, not re-charged.
-      if (timeout.aborted) return { kind: 'retry', code: 'timeout', message: 'The request timed out. Nothing is charged twice on retry.', retryAfterMs: 2_000 };
-      return { kind: 'retry', code: 'network_error', message: 'Could not reach VerifyFlow. Nothing is charged twice on retry.', retryAfterMs: 2_000 };
+      if (timeout.aborted) return { kind: 'retry', code: 'timeout', message: 'The request timed out. A retry with the same idempotency key within 30 days does not charge twice.', retryAfterMs: 2_000, mayHaveCharged: true };
+      return { kind: 'retry', code: 'network_error', message: 'Could not reach VerifyFlow. A retry with the same idempotency key within 30 days does not charge twice.', retryAfterMs: 2_000, mayHaveCharged: true };
+    }
+    if (isRedirect(res)) {
+      await res.body?.cancel().catch(() => undefined);
+      // The documented API never redirects; whatever answered cannot be shown not to have charged.
+      return { kind: 'fatal', code: 'unexpected_redirect', message: REDIRECT_MESSAGE, stopBatch: true, mayHaveCharged: true };
     }
     const body = await readJson(res);
     if (res.status === 200) {
       if (!body || typeof body.final_bucket !== 'string' || typeof body.charged !== 'boolean') {
         // Unknown body shape: billing state unknown, so a retry (which replays) is the only safe step.
-        return { kind: 'retry', code: 'malformed_response', message: 'VerifyFlow returned an unexpected response.', retryAfterMs: 2_000 };
+        return { kind: 'retry', code: 'malformed_response', message: 'VerifyFlow returned an unexpected response.', retryAfterMs: 2_000, mayHaveCharged: true };
       }
       return { kind: 'ok', body };
     }
@@ -157,6 +195,7 @@ export class VerifyFlowApi {
         headers: { 'Content-Type': 'application/json', 'User-Agent': USER_AGENT },
         body: JSON.stringify(target),
         signal: combined,
+        redirect: 'manual',
       });
     } catch {
       if (signal?.aborted) throw new CancelledError();
@@ -164,13 +203,17 @@ export class VerifyFlowApi {
         ? { ok: false, code: 'timeout', message: 'The domain check timed out.' }
         : { ok: false, code: 'network_error', message: 'Could not reach VerifyFlow.' };
     }
+    if (isRedirect(res)) {
+      await res.body?.cancel().catch(() => undefined);
+      return { ok: false, code: 'unexpected_redirect', message: REDIRECT_MESSAGE };
+    }
     const body = await readJson(res);
     if (res.status === 200 && body && Array.isArray(body.addons)) return { ok: true, body };
     if (res.status === 429) {
       return { ok: false, code: 'rate_limited', message: 'Free domain checks are limited to 30 per minute per IP address.', retryAfterMs: parseRetryAfter(res, body) ?? 60_000 };
     }
     if (res.status === 200) return { ok: false, code: 'malformed_response', message: 'VerifyFlow returned an unexpected response.' };
-    const text = typeof body?.error === 'string' ? redactIpLiterals(body.error) : `HTTP ${res.status}`;
+    const text = typeof body?.error === 'string' ? safeServerText(body.error) : `HTTP ${res.status}`;
     return { ok: false, code: `http_${res.status}`, message: `Domain check failed: ${text}` };
   }
 }

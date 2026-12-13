@@ -63,3 +63,23 @@ export function dropProbeIpKeys(v: unknown): unknown {
   }
   return v;
 }
+
+// VerifyFlow API keys (and their prefixes, which identify a key) are never shown to a client or
+// written to a log, whatever an upstream message contains. Applied to every string a tool returns.
+const SECRET_RE = /vf_(?:live|test)_[A-Za-z0-9_-]{6,}/g;
+
+export function redactSecrets(s: string): string {
+  return s.replace(SECRET_RE, '[redacted]');
+}
+
+/** Deep copy with redactSecrets applied to every string, including object keys. */
+export function redactSecretsDeep<T>(v: T): T {
+  if (typeof v === 'string') return redactSecrets(v) as T;
+  if (Array.isArray(v)) return v.map(redactSecretsDeep) as T;
+  if (v && typeof v === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, val] of Object.entries(v as Record<string, unknown>)) out[redactSecrets(k)] = redactSecretsDeep(val);
+    return out as T;
+  }
+  return v;
+}

@@ -5,7 +5,7 @@ email setup with [VerifyFlow](https://veriflowb2b.com). It runs locally over std
 
 | Tool | What it does | Cost |
 |---|---|---|
-| `verify_email` | Verifies one address: classification, reason, reason code, risk flags (role, disposable, spam trap, low quality), evidence and credits used. | 1 credit for SAFE, CATCH_ALL or DEAD. UNKNOWN and errors are free. |
+| `verify_email` | Verifies one address: classification, reason, reason code, risk flags (role, disposable, spam trap, low quality), evidence and credits used. | 1 credit for SAFE, CATCH_ALL or DEAD. UNKNOWN is not charged; errors are not charged unless `charge_state` is `"unknown"`. |
 | `verify_emails` | Verifies up to 100 addresses per call, one API check each, within your account's rate limits. Returns per-address results, totals and credits actually used. | Same rule, per address. |
 | `check_domain` | Free DNS check: MX, SPF, DMARC (with policy), DKIM (default selector), domain health score, free-provider and disposable indicators, sending recommendation. | Free. No API key needed. |
 
@@ -55,7 +55,7 @@ project's `.cursor/mcp.json`, so the key is never committed to a repository.
 
 | Classification | Meaning | Charged |
 |---|---|---|
-| `SAFE` | The mailbox accepted the address and a control address on the same mail server was rejected. Safe to send. | yes |
+| `SAFE` | The mailbox accepted the address and a control address on the same mail server was rejected: deliverable at the time of the check. Not a guarantee of delivery or inbox placement. | yes |
 | `CATCH_ALL` | The domain accepts every address, so this mailbox cannot be confirmed. | yes |
 | `UNKNOWN` | No conclusive answer (temporary error, timeout, block, disposable or spam-trap pattern). | **no** |
 | `DEAD` | The address or its domain does not accept mail. Do not send. | yes |
@@ -68,7 +68,8 @@ always comes from the API's own `charged` field.
 MCP clients stop a tool call that runs too long. Progress updates do not always extend that limit. So each
 `verify_emails` call returns within its **time budget**: 45 seconds by default. Addresses it did not reach are
 listed as `not_attempted` (not charged) with `time_budget_reached: true`. To continue, call again with the same
-list: finished addresses come back instantly from the session cache, free, and the rest are checked. At the
+list on the same UTC day (or with the same `batch_id`): finished addresses come back instantly from the session cache
+with no new charge, and the rest are checked. At the
 default 50 checks per minute, one call covers roughly 25–50 addresses, so 100 addresses take 2–4 calls.
 
 | Client | Guidance |
@@ -81,14 +82,19 @@ default 50 checks per minute, one call covers roughly 25–50 addresses, so 100 
 `verify_email` uses the same budget. If your account's per-minute limit is already in use, it returns a
 `time_budget` error (nothing sent, nothing charged) instead of waiting past the client's limit.
 
-## Retries never charge twice
+## Retries and repeat charges
 
-Every check carries an idempotency key. VerifyFlow returns the stored result for a repeated key within 30 days,
-with no new check and no new charge.
+Every check carries an idempotency key. VerifyFlow returns the stored result for a repeated key within 30 days of
+the original check, with no new check and no new charge. Outside that, a check is new and charged:
+
+- `fresh: true` or a new key always starts a new check.
+- A key (or `batch_id`) used again more than 30 days after the original check starts a new check.
+- Default keys are per UTC day: the same address on the next UTC day is a new check. Use a `batch_id` for work
+  that may run past midnight UTC.
 
 - **Default:** the key is the address plus the current UTC day. The same address on the same day, through either
   tool, returns the earlier result, even after a timeout where the client never saw a response.
-- **`fresh: true`** forces a new, charged check.
+- **`fresh: true`** forces a new check, charged unless the result is UNKNOWN.
 - **`batch_id`** (`verify_emails`) or **`idempotency_key`** (`verify_email`) sets the scope yourself.
 - A repeated result is marked `idempotent_replay: true`, with `replay_source`:
   - `session_cache`: served by this MCP server from earlier in the session, with no API call.
@@ -101,11 +107,18 @@ with no new check and no new charge.
 | Error | What happens | Charged |
 |---|---|---|
 | No credits (402), invalid key (401), Terms not accepted (428) | The batch stops; the rest are `not_attempted` | no |
-| Rate limited (429), in progress (409), unavailable (503), network timeout | Retried with the same key, honouring `Retry-After` | no second charge |
+| Rate limited (429) | Retried with the same key, honouring `Retry-After` in full | no |
+| In progress (409), unavailable (503), server or gateway error (500/502/504), network timeout, malformed response | Retried with the same key, honouring `Retry-After` in full | possibly once (`charge_state: "unknown"`); never twice for the same key within 30 days |
 | Invalid address (400) | Reported for that address; the batch continues | no |
+| Redirect from the API URL (`unexpected_redirect`) | Not followed, so the API key goes nowhere else; the batch stops. Check `VERIFYFLOW_API_URL` | unknown |
+| Idempotency key reused for a different address (`idempotency_key_reused`) | Refused; use a new key | no |
 
-`charge_state: "unknown"` means an earlier attempt may have finished on the server. Calling again returns that
-result without charging again.
+`charge_state: "unknown"` means an earlier attempt may have finished, and been charged, on the server (after a
+timeout, a dropped connection, a 500/502/504, a 503 `verification_unavailable` or a malformed response). Such errors report `credits_consumed: null`, not 0. Calling
+again with the same key or `batch_id` returns that result without charging again.
+
+Results from this session are reused for at most 29 days from the original check, inside VerifyFlow's 30-day
+replay window. A key used after that window counts as a new check.
 
 ## Domain checks: limitations
 

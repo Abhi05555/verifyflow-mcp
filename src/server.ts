@@ -4,13 +4,14 @@ import { CancelledError, VerifyFlowApi } from './api.js';
 import { MAX_TIME_BUDGET_SECONDS, MIN_TIME_BUDGET_SECONDS } from './config.js';
 import type { Config } from './config.js';
 import { shapeDomainCheck, shapeOutcomeError, shapeVerification } from './format.js';
+import { redactSecretsDeep } from './redact.js';
 import {
   BATCH_ID_RE, BudgetExceededError, RateLimiter, ResultCache, Semaphore, batchKey, canonicalEmail, dayKey, dedupeKey, newBatchId, newSingleKey, utcDate,
   realSleep, runBatch, verifyWithRetry, type Pacing, type Sleep,
 } from './verify.js';
 
 export const SERVER_NAME = 'verifyflow';
-export const SERVER_VERSION = '0.1.0';
+export const SERVER_VERSION = '0.1.1';
 export const MAX_BATCH = 100;
 
 const IDEMPOTENCY_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
@@ -43,7 +44,11 @@ export function createShared(deps: Deps): Shared {
 }
 
 const json = (v: unknown) => JSON.stringify(v, null, 2);
-const ok = (structured: Record<string, unknown>) => ({ content: [{ type: 'text' as const, text: json(structured) }], structuredContent: structured });
+// Every tool result passes through here: a final pass removes any credential, wherever it came from.
+const ok = (raw: Record<string, unknown>) => {
+  const structured = redactSecretsDeep(raw);
+  return { content: [{ type: 'text' as const, text: json(structured) }], structuredContent: structured };
+};
 const fail = (structured: Record<string, unknown>) => ({ ...ok(structured), isError: true });
 
 /** Normalise "Acme.com", "https://acme.com/x", "acme.com." to "acme.com"; null if not a hostname. */
@@ -63,15 +68,16 @@ export function createServer(shared: Shared): McpServer {
   server.registerTool('verify_email', {
     title: 'Verify one email address',
     description:
-      'Checks one email address with VerifyFlow and returns its classification: SAFE (deliverable), CATCH_ALL (domain accepts everything; ' +
+      'Checks one email address with VerifyFlow and returns its classification: SAFE (mailbox accepted at check time; not a delivery guarantee), CATCH_ALL (domain accepts everything; ' +
       'mailbox unconfirmed), UNKNOWN (inconclusive) or DEAD (do not send), with the reason, risk flags (role, disposable, spam trap, ' +
-      'low quality) and credits used. Costs 1 credit for SAFE, CATCH_ALL or DEAD; UNKNOWN and errors are free. ' +
-      'Repeat checks of the same address on the same UTC day return the earlier result without a new charge, so retrying after ' +
-      'an error or timeout is always safe; set fresh: true to force a new (charged) check.',
+      'low quality) and credits used. Costs 1 credit for SAFE, CATCH_ALL or DEAD; UNKNOWN is not charged. Errors are not charged ' +
+      'unless charge_state is "unknown" (the check may have completed). Repeat checks of the same address on the same UTC day, or with ' +
+      'the same idempotency_key within 30 days, return the earlier result without a new charge, so such retries do not charge twice. ' +
+      'fresh: true, a new key, or a key older than 30 days starts a new, charged check.',
     inputSchema: z.object({
       email: z.string().min(3).max(320).describe('The email address to verify.'),
       idempotency_key: z.string().regex(IDEMPOTENCY_RE).optional()
-        .describe('Optional. Reuse the key from an earlier result to get that result without a second charge (valid 30 days). Must not be reused for a different email. Overrides fresh.'),
+        .describe('Optional. Reuse the key from an earlier result to get that result without a second charge, within 30 days of the original check; after that it is a new, charged check. Must not be reused for a different email. Overrides fresh.'),
       fresh: z.boolean().default(false).describe('Force a new check even if this address was already checked today. Default false.'),
       include_evidence: z.boolean().default(true).describe('Include provider, control-check and plausibility evidence. Default true.'),
       time_budget_seconds: budgetSchema,
@@ -89,7 +95,7 @@ export function createServer(shared: Shared): McpServer {
         return fail({ email, status: 'error', idempotency_key: key, credits_consumed: 0, error: { code: 'time_budget', message: 'The account\'s per-minute limit is in use and no slot freed up within the time budget. Nothing was sent or charged; retry in about a minute.', charge_state: 'not_charged', retry_safe: true } });
       }
       if (e instanceof CancelledError) {
-        return fail({ email, status: 'error', idempotency_key: key, error: { code: 'cancelled', message: 'Cancelled. Retry with the same idempotency_key to get the result without a second charge.', charge_state: 'unknown', retry_safe: true } });
+        return fail({ email, status: 'error', idempotency_key: key, credits_consumed: null, error: { code: 'cancelled', message: 'Cancelled. Retry with the same idempotency_key to get the result without a second charge.', charge_state: 'unknown', retry_safe: true } });
       }
       throw e;
     }
@@ -104,13 +110,14 @@ export function createServer(shared: Shared): McpServer {
       `Each call returns within about ${config.timeBudgetSeconds} seconds (time_budget_seconds) so MCP clients do not time out; addresses not reached are listed ` +
       'as not_attempted (not charged) with time_budget_reached: true. Call again with the same list to continue: addresses already checked are returned free. ' +
       'Duplicates (case-insensitive) are checked once. When resuming, send the addresses spelled as before: a different spelling counts as a new check. Billing: 1 credit per ' +
-      'SAFE, CATCH_ALL or DEAD; UNKNOWN and errors are free. Stops early if credits run out or the key is rejected. Retrying is ' +
-      'always safe: addresses already checked on the same UTC day (by this tool or verify_email) are returned without a new charge, ' +
-      'including after a timeout. Set fresh: true to force new checks.',
+      'SAFE, CATCH_ALL or DEAD; UNKNOWN is not charged, and errors are not charged unless charge_state is "unknown". Stops early if ' +
+      'credits run out or the key is rejected. Retrying does not charge twice for addresses already checked on the same UTC day (by this ' +
+      'tool or verify_email) or under the same batch_id within 30 days, including after a timeout. fresh: true, a new day without ' +
+      'batch_id, or a batch_id older than 30 days starts new, charged checks.',
     inputSchema: z.object({
       emails: z.array(z.string().min(1).max(320)).min(1).max(MAX_BATCH).describe(`1 to ${MAX_BATCH} email addresses.`),
       batch_id: z.string().regex(BATCH_ID_RE).optional()
-        .describe('Optional. Scope replays to this id instead of the UTC day: the same batch_id and address always return the first result without a new charge (valid 30 days). Letters, digits, "_" and "-", up to 64 characters. Overrides fresh.'),
+        .describe('Optional. Scope replays to this id instead of the UTC day: the same batch_id and address return the first result without a new charge for 30 days after that check; after that they are checked (and charged) again. Letters, digits, "_" and "-", up to 64 characters. Overrides fresh.'),
       fresh: z.boolean().default(false).describe('Force new checks for addresses already checked today. Default false.'),
       include_evidence: z.boolean().default(false).describe('Include per-email evidence (larger output). Default false.'),
       time_budget_seconds: budgetSchema,
@@ -183,7 +190,8 @@ export function createServer(shared: Shared): McpServer {
         replayed_already_charged: replayedCharged,
         remaining: remaining,
         ...(chargeUnknown ? { charge_state_unknown: chargeUnknown } : {}),
-        note: 'consumed_this_call counts only new charges reported by VerifyFlow. Results replayed from an earlier call in the same replay_scope were charged then, not now.',
+        note: 'consumed_this_call counts only new charges reported by VerifyFlow. Results replayed from an earlier call in the same replay_scope were charged then, not now.' +
+          (chargeUnknown ? ' charge_state_unknown counts errors that may have been charged; call again with the same emails to get their results without a second charge.' : ''),
       },
       stopped_early: run.stopped,
       cancelled: run.cancelled,
@@ -191,8 +199,8 @@ export function createServer(shared: Shared): McpServer {
       time_budget_reached: run.budgetReached,
       ...(totals.errors || totals.not_attempted
         ? { resume_hint: batchId
-            ? `Call verify_emails again with batch_id "${batchId}" and the same emails to finish; completed emails are returned without a second charge.`
-            : `Call verify_emails again today (UTC ${today}) with the same emails (without fresh: true) to continue; completed emails are returned without a second charge.` }
+            ? `Call verify_emails again with batch_id "${batchId}" and the same emails to finish; completed emails are returned without a second charge (within 30 days).`
+            : `Call verify_emails again today (UTC ${today}) with the same emails (without fresh: true) to continue; completed emails are returned without a second charge. After UTC midnight they would be checked and charged again, so pass a batch_id for work that may span midnight.` }
         : {}),
       results,
     };

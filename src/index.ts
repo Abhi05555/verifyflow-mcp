@@ -4,6 +4,7 @@
 
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { ConfigError, loadConfig } from './config.js';
+import { redactSecrets } from './redact.js';
 import { createServer, createShared, SERVER_VERSION } from './server.js';
 
 let config;
@@ -23,6 +24,6 @@ if (!config.apiKey) {
 
 const shared = createShared({ config });
 serveStdio(() => createServer(shared), {
-  onerror: (err) => console.error(`verifyflow-mcp: ${err.message}`),
+  onerror: (err) => console.error(`verifyflow-mcp: ${redactSecrets(String(err?.message ?? err))}`),
 });
 console.error(`verifyflow-mcp ${SERVER_VERSION} ready on stdio (${new URL(config.apiUrl).host})`);

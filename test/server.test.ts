@@ -100,7 +100,8 @@ test('verify_email: gives up at the deadline; charge state reflects whether the 
     const { res, data } = await call(a.client, 'verify_email', { email: 'a@x.com' });
     assert.equal(res.isError, true);
     assert.equal(data.error.code, 'verification_unavailable');
-    assert.equal(data.error.charge_state, 'not_charged');
+    // Treated conservatively: this code is not taken as proof that nothing was charged.
+    assert.equal(data.error.charge_state, 'unknown');
     assert.equal(a.mock.calls.length, 2);
   } finally { await a.close(); }
   const b = await connect(() => 'timeout', { VERIFYFLOW_EMAIL_DEADLINE_MS: '5000' });

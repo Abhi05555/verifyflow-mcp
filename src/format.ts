@@ -6,7 +6,7 @@ import { scrubVerification, dropProbeIpKeys } from './redact.js';
 import type { EmailOutcome } from './verify.js';
 
 export const CLASSIFICATION_MEANING: Record<string, string> = {
-  SAFE: 'The mailbox accepted the address and a control address on the same mail server was rejected: safe to send.',
+  SAFE: 'The mailbox accepted the address and a control address on the same mail server was rejected: deliverable at the time of the check. Not a guarantee of delivery or inbox placement.',
   CATCH_ALL: 'The domain accepts mail for any address, so this mailbox cannot be confirmed. Send with caution.',
   UNKNOWN: 'No conclusive answer (temporary error, timeout, block, or a disposable / spam-trap pattern that is never probed). Not charged.',
   DEAD: 'The address or its domain does not accept mail. Do not send.',
@@ -87,10 +87,11 @@ export function shapeOutcomeError(o: Extract<EmailOutcome, { status: 'error' }>)
     email: o.email,
     status: 'error' as const,
     error: o.error,
-    credits_consumed: 0,
+    // null when the charge state is unknown: an uncertain charge is never reported as 0.
+    credits_consumed: o.error.charge_state === 'unknown' ? null : 0,
     idempotency_key: o.idempotency_key,
     ...(o.error.charge_state === 'unknown'
-      ? { note: 'An earlier attempt may have completed on the server. Retrying with the same idempotency key returns that result without charging again.' }
+      ? { note: 'An attempt may have completed (and been charged) on the server. Retrying with the same idempotency key within 30 days returns that result without a second charge.' }
       : {}),
   };
 }
