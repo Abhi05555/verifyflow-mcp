@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/Abhi05555/verifyflow-mcp/security/advisories/new
+    about: Please report security problems privately, not as a public issue.
+  - name: VerifyFlow account, billing or API questions
+    url: https://veriflowb2b.com/contact
+    about: Questions about your VerifyFlow account, credits or results that are not about this MCP server.
