@@ -1,5 +1,7 @@
 # VerifyFlow B2B MCP
 
+[![VerifyFlow B2B MCP on Glama](https://glama.ai/mcp/servers/Abhi05555/verifyflow-mcp/badges/score.svg)](https://glama.ai/mcp/servers/Abhi05555/verifyflow-mcp)
+
 An MCP server that lets Claude, Cursor and other MCP clients verify B2B email addresses and check a domain's
 email setup with [VerifyFlow](https://veriflowb2b.com). It runs locally over stdio and calls the public VerifyFlow API.
 
@@ -152,6 +154,11 @@ replay window. A key used after that window counts as a new check.
 - IP addresses of VerifyFlow's verification infrastructure are removed from every verification result.
 - stdout carries only MCP protocol messages. Diagnostics go to stderr.
 - Report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
+
+## Glama listing
+
+VerifyFlow B2B MCP is listed on [Glama](https://glama.ai/mcp/servers/Abhi05555/verifyflow-mcp), where you can
+browse its tools and see its quality score. Install and run it locally as described under [Install](#install).
 
 ## Development
 
