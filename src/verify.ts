@@ -159,7 +159,9 @@ export type ChargeState = 'not_charged' | 'unknown';
 export type EmailOutcome =
   | { status: 'verified'; email: string; idempotency_key: string; attempts: number; body: Record<string, unknown> }
   | { status: 'error'; email: string; idempotency_key: string; attempts: number;
-      error: { code: string; message: string; charge_state: ChargeState; retry_safe: boolean }; stopBatch: boolean };
+      error: { code: string; message: string; charge_state: ChargeState; retry_safe: boolean;
+        /** Seconds until the limit resets (quota errors), and which limit (account_day, key_month, ...). */
+        retry_after_seconds?: number; scope?: string }; stopBatch: boolean };
 
 const MAX_ATTEMPTS = 8;
 // A request is not started with less time than this left: it could not finish, and an
@@ -233,7 +235,9 @@ export async function verifyWithRetry(api: VerifyFlowApi, email: string, idempot
       return { status: 'error', email, idempotency_key: idempotencyKey, attempts, stopBatch: last.stopBatch,
         error: { code: last.code, message: last.message,
           // A fatal answer after an ambiguous attempt cannot prove the earlier attempt was not charged.
-          charge_state: ambiguous || last.mayHaveCharged ? 'unknown' : 'not_charged', retry_safe: true } };
+          charge_state: ambiguous || last.mayHaveCharged ? 'unknown' : 'not_charged', retry_safe: true,
+          ...(last.retryAfterMs !== undefined ? { retry_after_seconds: Math.ceil(last.retryAfterMs / 1000) } : {}),
+          ...(last.scope ? { scope: last.scope } : {}) } };
     }
     if (last.mayHaveCharged) ambiguous = true;
     // An explicit Retry-After is honoured in full; if it does not fit the deadline, stop here.
@@ -288,7 +292,7 @@ export interface BatchItem { email: string; key: string }
 
 export interface BatchRun {
   outcomes: Array<EmailOutcome | { status: 'not_attempted'; email: string; idempotency_key: string; reason: { code: string; message: string } }>;
-  stopped: { code: string; message: string } | null;
+  stopped: { code: string; message: string; retry_after_seconds?: number; scope?: string } | null;
   cancelled: boolean;
   budgetReached: boolean;
 }
@@ -315,7 +319,11 @@ export async function runBatch(api: VerifyFlowApi, items: BatchItem[], pacing: P
       try {
         const out = await verifyWithRetry(api, item.email, item.key, pacing, opts.signal, opts.budget);
         outcomes[i] = out;
-        if (out.status === 'error' && out.stopBatch && !stopped) stopped = { code: out.error.code, message: out.error.message };
+        if (out.status === 'error' && out.stopBatch && !stopped) {
+          stopped = { code: out.error.code, message: out.error.message,
+            ...(out.error.retry_after_seconds !== undefined ? { retry_after_seconds: out.error.retry_after_seconds } : {}),
+            ...(out.error.scope ? { scope: out.error.scope } : {}) };
+        }
       } catch (e) {
         if (e instanceof BudgetExceededError) {
           budgetReached = true;

@@ -1,0 +1,1032 @@
+{
+  "complete.test": {
+    "http_status": 200,
+    "request": {
+      "domain": "complete.test"
+    },
+    "response": {
+      "email": "complete.test",
+      "score": 83,
+      "status": "Medium Risk",
+      "decision": "TEST BEFORE SENDING",
+      "bounceRisk": "Medium",
+      "decision_basis": "score",
+      "decision_provisional": false,
+      "score_applicable": true,
+      "score_complete": true,
+      "score_range": {
+        "min": 83,
+        "max": 83
+      },
+      "score_unavailable": [],
+      "mail_acceptance": {
+        "schema": 1,
+        "domain": "complete.test",
+        "verdict": "yes",
+        "retryable": false,
+        "dns_status": "MX_FOUND",
+        "basis": "mx_records",
+        "mx_records": [
+          {
+            "exchange": "mx.complete.test",
+            "priority": 10
+          }
+        ],
+        "fallback": {
+          "status": "not_needed",
+          "a": null,
+          "aaaa": null
+        },
+        "lookup_error": null,
+        "checked_at": "2026-12-28T08:48:45.046Z",
+        "cached": false,
+        "mailbox_checked": false
+      },
+      "addons": [
+        {
+          "key": "domainIntelligence",
+          "title": "Domain Intelligence",
+          "status": "healthy",
+          "score": 100,
+          "summary": "Mail servers (MX) are published for this domain. Individual mailboxes are not checked. Sender authentication: SPF and DMARC records are published. DKIM found on the \"default\" selector.",
+          "details": {
+            "mxRecords": [
+              "mx.complete.test"
+            ],
+            "spf": "v=spf1 include:_spf.x.test ~all",
+            "dmarc": "v=DMARC1; p=none",
+            "dkim": "v=DKIM1; k=rsa; p=AAAA",
+            "mailAcceptance": {
+              "schema": 1,
+              "domain": "complete.test",
+              "verdict": "yes",
+              "retryable": false,
+              "dns_status": "MX_FOUND",
+              "basis": "mx_records",
+              "mx_records": [
+                {
+                  "exchange": "mx.complete.test",
+                  "priority": 10
+                }
+              ],
+              "fallback": {
+                "status": "not_needed",
+                "a": null,
+                "aaaa": null
+              },
+              "lookup_error": null,
+              "checked_at": "2026-12-28T08:48:45.046Z",
+              "cached": false,
+              "mailbox_checked": false
+            },
+            "authLookup": {
+              "spf": "found",
+              "dmarc": "found",
+              "dkim": "found"
+            },
+            "scoreEvidence": {
+              "mx": "found",
+              "spf": "found",
+              "dmarc": "found",
+              "dkim": "found"
+            },
+            "scoreRange": {
+              "min": 100,
+              "max": 100
+            },
+            "scoreComplete": true
+          },
+          "recommendations": []
+        },
+        {
+          "key": "blacklistMonitor",
+          "title": "Blacklist Monitor",
+          "status": "warning",
+          "score": 50,
+          "summary": "No sending IP provided — blacklist check skipped",
+          "details": {},
+          "recommendations": [
+            "Provide your sending IP address for reputation monitoring"
+          ]
+        },
+        {
+          "key": "listRisk",
+          "title": "List Risk",
+          "status": "healthy",
+          "score": 100,
+          "summary": "Lead looks like a quality B2B contact",
+          "details": {
+            "roleBased": false,
+            "freeProvider": false,
+            "disposable": false,
+            "hasPersonalisation": true
+          },
+          "recommendations": []
+        }
+      ],
+      "note": "Sign up for full SMTP verification + 5 intelligence addons"
+    }
+  },
+  "spf-unavailable.test": {
+    "http_status": 200,
+    "request": {
+      "domain": "spf-unavailable.test"
+    },
+    "response": {
+      "email": "spf-unavailable.test",
+      "score": 77,
+      "status": "Medium Risk",
+      "decision": "TEST BEFORE SENDING",
+      "bounceRisk": "Medium",
+      "decision_basis": "score",
+      "decision_provisional": false,
+      "score_applicable": true,
+      "score_complete": false,
+      "score_range": {
+        "min": 77,
+        "max": 83
+      },
+      "score_unavailable": [
+        "spf"
+      ],
+      "mail_acceptance": {
+        "schema": 1,
+        "domain": "spf-unavailable.test",
+        "verdict": "yes",
+        "retryable": false,
+        "dns_status": "MX_FOUND",
+        "basis": "mx_records",
+        "mx_records": [
+          {
+            "exchange": "mx.spf-unavailable.test",
+            "priority": 10
+          }
+        ],
+        "fallback": {
+          "status": "not_needed",
+          "a": null,
+          "aaaa": null
+        },
+        "lookup_error": null,
+        "checked_at": "2026-12-28T08:48:46.047Z",
+        "cached": false,
+        "mailbox_checked": false
+      },
+      "addons": [
+        {
+          "key": "domainIntelligence",
+          "title": "Domain Intelligence",
+          "status": "warning",
+          "score": 80,
+          "summary": "Mail servers (MX) are published for this domain. Individual mailboxes are not checked. Sender authentication: the SPF lookup did not complete, so that record is unknown. DKIM found on the \"default\" selector.",
+          "details": {
+            "mxRecords": [
+              "mx.spf-unavailable.test"
+            ],
+            "spf": null,
+            "dmarc": "v=DMARC1; p=none",
+            "dkim": "v=DKIM1; k=rsa; p=AAAA",
+            "mailAcceptance": {
+              "schema": 1,
+              "domain": "spf-unavailable.test",
+              "verdict": "yes",
+              "retryable": false,
+              "dns_status": "MX_FOUND",
+              "basis": "mx_records",
+              "mx_records": [
+                {
+                  "exchange": "mx.spf-unavailable.test",
+                  "priority": 10
+                }
+              ],
+              "fallback": {
+                "status": "not_needed",
+                "a": null,
+                "aaaa": null
+              },
+              "lookup_error": null,
+              "checked_at": "2026-12-28T08:48:46.047Z",
+              "cached": false,
+              "mailbox_checked": false
+            },
+            "authLookup": {
+              "spf": "failed",
+              "dmarc": "found",
+              "dkim": "found"
+            },
+            "scoreEvidence": {
+              "mx": "found",
+              "spf": "unavailable",
+              "dmarc": "found",
+              "dkim": "found"
+            },
+            "scoreRange": {
+              "min": 80,
+              "max": 100
+            },
+            "scoreComplete": false
+          },
+          "recommendations": [
+            "Retry later: the SPF lookup did not complete."
+          ]
+        },
+        {
+          "key": "blacklistMonitor",
+          "title": "Blacklist Monitor",
+          "status": "warning",
+          "score": 50,
+          "summary": "No sending IP provided — blacklist check skipped",
+          "details": {},
+          "recommendations": [
+            "Provide your sending IP address for reputation monitoring"
+          ]
+        },
+        {
+          "key": "listRisk",
+          "title": "List Risk",
+          "status": "healthy",
+          "score": 100,
+          "summary": "Lead looks like a quality B2B contact",
+          "details": {
+            "roleBased": false,
+            "freeProvider": false,
+            "disposable": false,
+            "hasPersonalisation": true
+          },
+          "recommendations": []
+        }
+      ],
+      "note": "Sign up for full SMTP verification + 5 intelligence addons"
+    }
+  },
+  "spf-recovered.test": {
+    "http_status": 200,
+    "request": {
+      "domain": "spf-recovered.test"
+    },
+    "response": {
+      "email": "spf-recovered.test",
+      "score": 83,
+      "status": "Medium Risk",
+      "decision": "TEST BEFORE SENDING",
+      "bounceRisk": "Medium",
+      "decision_basis": "score",
+      "decision_provisional": false,
+      "score_applicable": true,
+      "score_complete": true,
+      "score_range": {
+        "min": 83,
+        "max": 83
+      },
+      "score_unavailable": [],
+      "mail_acceptance": {
+        "schema": 1,
+        "domain": "spf-recovered.test",
+        "verdict": "yes",
+        "retryable": false,
+        "dns_status": "MX_FOUND",
+        "basis": "mx_records",
+        "mx_records": [
+          {
+            "exchange": "mx.spf-recovered.test",
+            "priority": 10
+          }
+        ],
+        "fallback": {
+          "status": "not_needed",
+          "a": null,
+          "aaaa": null
+        },
+        "lookup_error": null,
+        "checked_at": "2026-12-28T08:48:46.462Z",
+        "cached": false,
+        "mailbox_checked": false
+      },
+      "addons": [
+        {
+          "key": "domainIntelligence",
+          "title": "Domain Intelligence",
+          "status": "healthy",
+          "score": 100,
+          "summary": "Mail servers (MX) are published for this domain. Individual mailboxes are not checked. Sender authentication: SPF and DMARC records are published. DKIM found on the \"default\" selector.",
+          "details": {
+            "mxRecords": [
+              "mx.spf-recovered.test"
+            ],
+            "spf": "v=spf1 include:_spf.x.test ~all",
+            "dmarc": "v=DMARC1; p=none",
+            "dkim": "v=DKIM1; k=rsa; p=AAAA",
+            "mailAcceptance": {
+              "schema": 1,
+              "domain": "spf-recovered.test",
+              "verdict": "yes",
+              "retryable": false,
+              "dns_status": "MX_FOUND",
+              "basis": "mx_records",
+              "mx_records": [
+                {
+                  "exchange": "mx.spf-recovered.test",
+                  "priority": 10
+                }
+              ],
+              "fallback": {
+                "status": "not_needed",
+                "a": null,
+                "aaaa": null
+              },
+              "lookup_error": null,
+              "checked_at": "2026-12-28T08:48:46.462Z",
+              "cached": false,
+              "mailbox_checked": false
+            },
+            "authLookup": {
+              "spf": "found",
+              "dmarc": "found",
+              "dkim": "found"
+            },
+            "scoreEvidence": {
+              "mx": "found",
+              "spf": "found",
+              "dmarc": "found",
+              "dkim": "found"
+            },
+            "scoreRange": {
+              "min": 100,
+              "max": 100
+            },
+            "scoreComplete": true
+          },
+          "recommendations": []
+        },
+        {
+          "key": "blacklistMonitor",
+          "title": "Blacklist Monitor",
+          "status": "warning",
+          "score": 50,
+          "summary": "No sending IP provided — blacklist check skipped",
+          "details": {},
+          "recommendations": [
+            "Provide your sending IP address for reputation monitoring"
+          ]
+        },
+        {
+          "key": "listRisk",
+          "title": "List Risk",
+          "status": "healthy",
+          "score": 100,
+          "summary": "Lead looks like a quality B2B contact",
+          "details": {
+            "roleBased": false,
+            "freeProvider": false,
+            "disposable": false,
+            "hasPersonalisation": true
+          },
+          "recommendations": []
+        }
+      ],
+      "note": "Sign up for full SMTP verification + 5 intelligence addons"
+    }
+  },
+  "spf-missing.test": {
+    "http_status": 200,
+    "request": {
+      "domain": "spf-missing.test"
+    },
+    "response": {
+      "email": "spf-missing.test",
+      "score": 77,
+      "status": "Medium Risk",
+      "decision": "TEST BEFORE SENDING",
+      "bounceRisk": "Medium",
+      "decision_basis": "score",
+      "decision_provisional": false,
+      "score_applicable": true,
+      "score_complete": true,
+      "score_range": {
+        "min": 77,
+        "max": 77
+      },
+      "score_unavailable": [],
+      "mail_acceptance": {
+        "schema": 1,
+        "domain": "spf-missing.test",
+        "verdict": "yes",
+        "retryable": false,
+        "dns_status": "MX_FOUND",
+        "basis": "mx_records",
+        "mx_records": [
+          {
+            "exchange": "mx.spf-missing.test",
+            "priority": 10
+          }
+        ],
+        "fallback": {
+          "status": "not_needed",
+          "a": null,
+          "aaaa": null
+        },
+        "lookup_error": null,
+        "checked_at": "2026-12-28T08:48:46.539Z",
+        "cached": false,
+        "mailbox_checked": false
+      },
+      "addons": [
+        {
+          "key": "domainIntelligence",
+          "title": "Domain Intelligence",
+          "status": "warning",
+          "score": 80,
+          "summary": "Mail servers (MX) are published for this domain. Individual mailboxes are not checked. Sender authentication gaps: no SPF record. DKIM found on the \"default\" selector.",
+          "details": {
+            "mxRecords": [
+              "mx.spf-missing.test"
+            ],
+            "spf": null,
+            "dmarc": "v=DMARC1; p=none",
+            "dkim": "v=DKIM1; k=rsa; p=AAAA",
+            "mailAcceptance": {
+              "schema": 1,
+              "domain": "spf-missing.test",
+              "verdict": "yes",
+              "retryable": false,
+              "dns_status": "MX_FOUND",
+              "basis": "mx_records",
+              "mx_records": [
+                {
+                  "exchange": "mx.spf-missing.test",
+                  "priority": 10
+                }
+              ],
+              "fallback": {
+                "status": "not_needed",
+                "a": null,
+                "aaaa": null
+              },
+              "lookup_error": null,
+              "checked_at": "2026-12-28T08:48:46.539Z",
+              "cached": false,
+              "mailbox_checked": false
+            },
+            "authLookup": {
+              "spf": "none",
+              "dmarc": "found",
+              "dkim": "found"
+            },
+            "scoreEvidence": {
+              "mx": "found",
+              "spf": "none",
+              "dmarc": "found",
+              "dkim": "found"
+            },
+            "scoreRange": {
+              "min": 80,
+              "max": 80
+            },
+            "scoreComplete": true
+          },
+          "recommendations": [
+            "Add an SPF record to authenticate your sending domain"
+          ]
+        },
+        {
+          "key": "blacklistMonitor",
+          "title": "Blacklist Monitor",
+          "status": "warning",
+          "score": 50,
+          "summary": "No sending IP provided — blacklist check skipped",
+          "details": {},
+          "recommendations": [
+            "Provide your sending IP address for reputation monitoring"
+          ]
+        },
+        {
+          "key": "listRisk",
+          "title": "List Risk",
+          "status": "healthy",
+          "score": 100,
+          "summary": "Lead looks like a quality B2B contact",
+          "details": {
+            "roleBased": false,
+            "freeProvider": false,
+            "disposable": false,
+            "hasPersonalisation": true
+          },
+          "recommendations": []
+        }
+      ],
+      "note": "Sign up for full SMTP verification + 5 intelligence addons"
+    }
+  },
+  "auth-unavailable.test": {
+    "http_status": 200,
+    "request": {
+      "domain": "auth-unavailable.test"
+    },
+    "response": {
+      "email": "auth-unavailable.test",
+      "score": 63,
+      "status": "High Risk",
+      "decision": "DO NOT SEND",
+      "bounceRisk": "High",
+      "decision_basis": "score",
+      "decision_provisional": false,
+      "score_applicable": true,
+      "score_complete": false,
+      "score_range": {
+        "min": 63,
+        "max": 83
+      },
+      "score_unavailable": [
+        "spf",
+        "dmarc",
+        "dkim"
+      ],
+      "mail_acceptance": {
+        "schema": 1,
+        "domain": "auth-unavailable.test",
+        "verdict": "yes",
+        "retryable": false,
+        "dns_status": "MX_FOUND",
+        "basis": "mx_records",
+        "mx_records": [
+          {
+            "exchange": "mx.auth-unavailable.test",
+            "priority": 10
+          }
+        ],
+        "fallback": {
+          "status": "not_needed",
+          "a": null,
+          "aaaa": null
+        },
+        "lookup_error": null,
+        "checked_at": "2026-12-28T08:48:47.514Z",
+        "cached": false,
+        "mailbox_checked": false
+      },
+      "addons": [
+        {
+          "key": "domainIntelligence",
+          "title": "Domain Intelligence",
+          "status": "critical",
+          "score": 40,
+          "summary": "Mail servers (MX) are published for this domain. Individual mailboxes are not checked. Sender authentication: the SPF, DMARC and DKIM lookups did not complete, so those records are unknown.",
+          "details": {
+            "mxRecords": [
+              "mx.auth-unavailable.test"
+            ],
+            "spf": null,
+            "dmarc": null,
+            "dkim": null,
+            "mailAcceptance": {
+              "schema": 1,
+              "domain": "auth-unavailable.test",
+              "verdict": "yes",
+              "retryable": false,
+              "dns_status": "MX_FOUND",
+              "basis": "mx_records",
+              "mx_records": [
+                {
+                  "exchange": "mx.auth-unavailable.test",
+                  "priority": 10
+                }
+              ],
+              "fallback": {
+                "status": "not_needed",
+                "a": null,
+                "aaaa": null
+              },
+              "lookup_error": null,
+              "checked_at": "2026-12-28T08:48:47.514Z",
+              "cached": false,
+              "mailbox_checked": false
+            },
+            "authLookup": {
+              "spf": "failed",
+              "dmarc": "failed",
+              "dkim": "failed"
+            },
+            "scoreEvidence": {
+              "mx": "found",
+              "spf": "unavailable",
+              "dmarc": "unavailable",
+              "dkim": "unavailable"
+            },
+            "scoreRange": {
+              "min": 40,
+              "max": 100
+            },
+            "scoreComplete": false
+          },
+          "recommendations": [
+            "Retry later: the SPF, DMARC and DKIM lookups did not complete."
+          ]
+        },
+        {
+          "key": "blacklistMonitor",
+          "title": "Blacklist Monitor",
+          "status": "warning",
+          "score": 50,
+          "summary": "No sending IP provided — blacklist check skipped",
+          "details": {},
+          "recommendations": [
+            "Provide your sending IP address for reputation monitoring"
+          ]
+        },
+        {
+          "key": "listRisk",
+          "title": "List Risk",
+          "status": "healthy",
+          "score": 100,
+          "summary": "Lead looks like a quality B2B contact",
+          "details": {
+            "roleBased": false,
+            "freeProvider": false,
+            "disposable": false,
+            "hasPersonalisation": true
+          },
+          "recommendations": []
+        }
+      ],
+      "note": "Sign up for full SMTP verification + 5 intelligence addons"
+    }
+  },
+  "mx-unavailable.test": {
+    "http_status": 200,
+    "request": {
+      "domain": "mx-unavailable.test"
+    },
+    "response": {
+      "email": "mx-unavailable.test",
+      "score": 52,
+      "status": "High Risk",
+      "decision": "DO NOT SEND",
+      "bounceRisk": "High",
+      "decision_basis": "score",
+      "decision_provisional": true,
+      "score_applicable": true,
+      "score_complete": false,
+      "score_range": {
+        "min": 52,
+        "max": 63
+      },
+      "score_unavailable": [
+        "mx"
+      ],
+      "mail_acceptance": {
+        "schema": 1,
+        "domain": "mx-unavailable.test",
+        "verdict": "unknown",
+        "retryable": true,
+        "dns_status": "LOOKUP_FAILED",
+        "basis": "mx_lookup_failed",
+        "mx_records": [],
+        "fallback": {
+          "status": "not_checked",
+          "a": null,
+          "aaaa": null
+        },
+        "lookup_error": "ETIMEOUT",
+        "checked_at": "2026-12-28T08:48:48.179Z",
+        "cached": false,
+        "mailbox_checked": false
+      },
+      "addons": [
+        {
+          "key": "domainIntelligence",
+          "title": "Domain Intelligence",
+          "status": "critical",
+          "score": 5,
+          "summary": "The DNS lookup for this domain's mail servers did not complete. It says nothing either way about whether the domain receives email. Sender authentication gaps: no SPF and no DMARC record. DKIM was looked up on the \"default\" selector only.",
+          "details": {
+            "mxRecords": [],
+            "spf": null,
+            "dmarc": null,
+            "dkim": null,
+            "mailAcceptance": {
+              "schema": 1,
+              "domain": "mx-unavailable.test",
+              "verdict": "unknown",
+              "retryable": true,
+              "dns_status": "LOOKUP_FAILED",
+              "basis": "mx_lookup_failed",
+              "mx_records": [],
+              "fallback": {
+                "status": "not_checked",
+                "a": null,
+                "aaaa": null
+              },
+              "lookup_error": "ETIMEOUT",
+              "checked_at": "2026-12-28T08:48:48.179Z",
+              "cached": false,
+              "mailbox_checked": false
+            },
+            "authLookup": {
+              "spf": "none",
+              "dmarc": "none",
+              "dkim": "none"
+            },
+            "scoreEvidence": {
+              "mx": "unavailable",
+              "spf": "none",
+              "dmarc": "none",
+              "dkim": "none"
+            },
+            "scoreRange": {
+              "min": 5,
+              "max": 40
+            },
+            "scoreComplete": false
+          },
+          "recommendations": [
+            "Retry this check later: the DNS lookup did not complete.",
+            "Add an SPF record to authenticate your sending domain",
+            "Add a DMARC record to protect against spoofing",
+            "Configure DKIM signing for your sending domain"
+          ]
+        },
+        {
+          "key": "blacklistMonitor",
+          "title": "Blacklist Monitor",
+          "status": "warning",
+          "score": 50,
+          "summary": "No sending IP provided — blacklist check skipped",
+          "details": {},
+          "recommendations": [
+            "Provide your sending IP address for reputation monitoring"
+          ]
+        },
+        {
+          "key": "listRisk",
+          "title": "List Risk",
+          "status": "healthy",
+          "score": 100,
+          "summary": "Lead looks like a quality B2B contact",
+          "details": {
+            "roleBased": false,
+            "freeProvider": false,
+            "disposable": false,
+            "hasPersonalisation": true
+          },
+          "recommendations": []
+        }
+      ],
+      "note": "Sign up for full SMTP verification + 5 intelligence addons"
+    }
+  },
+  "disposable+spf-unavailable": {
+    "http_status": 200,
+    "request": {
+      "email": "jane@mailinator.spf-unavailable.test"
+    },
+    "response": {
+      "email": "jane@mailinator.spf-unavailable.test",
+      "score": 60,
+      "status": "High Risk",
+      "decision": "DO NOT SEND",
+      "bounceRisk": "High",
+      "decision_basis": "disposable",
+      "decision_provisional": false,
+      "score_applicable": true,
+      "score_complete": false,
+      "score_range": {
+        "min": 60,
+        "max": 67
+      },
+      "score_unavailable": [
+        "spf"
+      ],
+      "mail_acceptance": {
+        "schema": 1,
+        "domain": "mailinator.spf-unavailable.test",
+        "verdict": "yes",
+        "retryable": false,
+        "dns_status": "MX_FOUND",
+        "basis": "mx_records",
+        "mx_records": [
+          {
+            "exchange": "mx.mailinator.spf-unavailable.test",
+            "priority": 10
+          }
+        ],
+        "fallback": {
+          "status": "not_needed",
+          "a": null,
+          "aaaa": null
+        },
+        "lookup_error": null,
+        "checked_at": "2026-12-28T08:48:49.149Z",
+        "cached": false,
+        "mailbox_checked": false
+      },
+      "addons": [
+        {
+          "key": "domainIntelligence",
+          "title": "Domain Intelligence",
+          "status": "warning",
+          "score": 80,
+          "summary": "Mail servers (MX) are published for this domain. Individual mailboxes are not checked. Sender authentication: the SPF lookup did not complete, so that record is unknown. DKIM found on the \"default\" selector.",
+          "details": {
+            "mxRecords": [
+              "mx.mailinator.spf-unavailable.test"
+            ],
+            "spf": null,
+            "dmarc": "v=DMARC1; p=none",
+            "dkim": "v=DKIM1; k=rsa; p=AAAA",
+            "mailAcceptance": {
+              "schema": 1,
+              "domain": "mailinator.spf-unavailable.test",
+              "verdict": "yes",
+              "retryable": false,
+              "dns_status": "MX_FOUND",
+              "basis": "mx_records",
+              "mx_records": [
+                {
+                  "exchange": "mx.mailinator.spf-unavailable.test",
+                  "priority": 10
+                }
+              ],
+              "fallback": {
+                "status": "not_needed",
+                "a": null,
+                "aaaa": null
+              },
+              "lookup_error": null,
+              "checked_at": "2026-12-28T08:48:49.149Z",
+              "cached": false,
+              "mailbox_checked": false
+            },
+            "authLookup": {
+              "spf": "failed",
+              "dmarc": "found",
+              "dkim": "found"
+            },
+            "scoreEvidence": {
+              "mx": "found",
+              "spf": "unavailable",
+              "dmarc": "found",
+              "dkim": "found"
+            },
+            "scoreRange": {
+              "min": 80,
+              "max": 100
+            },
+            "scoreComplete": false
+          },
+          "recommendations": [
+            "Retry later: the SPF lookup did not complete."
+          ]
+        },
+        {
+          "key": "blacklistMonitor",
+          "title": "Blacklist Monitor",
+          "status": "warning",
+          "score": 50,
+          "summary": "No sending IP provided — blacklist check skipped",
+          "details": {},
+          "recommendations": [
+            "Provide your sending IP address for reputation monitoring"
+          ]
+        },
+        {
+          "key": "listRisk",
+          "title": "List Risk",
+          "status": "critical",
+          "score": 50,
+          "summary": "Lead has elevated risk — low quality or unsuitable for cold outreach",
+          "details": {
+            "roleBased": false,
+            "freeProvider": false,
+            "disposable": true,
+            "hasPersonalisation": true
+          },
+          "recommendations": [
+            "Disposable (temporary) email address — it may receive mail but is short-lived; remove it from campaign lists"
+          ]
+        }
+      ],
+      "note": "Sign up for full SMTP verification + 5 intelligence addons"
+    }
+  },
+  "nullmx.test": {
+    "http_status": 200,
+    "request": {
+      "domain": "nullmx.test"
+    },
+    "response": {
+      "email": "nullmx.test",
+      "score": 52,
+      "status": "High Risk",
+      "decision": "DO NOT SEND",
+      "bounceRisk": "High",
+      "decision_basis": "mail_acceptance",
+      "decision_provisional": false,
+      "score_applicable": false,
+      "score_complete": true,
+      "score_range": {
+        "min": 52,
+        "max": 52
+      },
+      "score_unavailable": [],
+      "mail_acceptance": {
+        "schema": 1,
+        "domain": "nullmx.test",
+        "verdict": "no",
+        "retryable": false,
+        "dns_status": "NULL_MX",
+        "basis": "null_mx",
+        "mx_records": [],
+        "fallback": {
+          "status": "not_needed",
+          "a": null,
+          "aaaa": null
+        },
+        "lookup_error": null,
+        "checked_at": "2026-12-28T08:48:49.218Z",
+        "cached": false,
+        "mailbox_checked": false
+      },
+      "addons": [
+        {
+          "key": "domainIntelligence",
+          "title": "Domain Intelligence",
+          "status": "critical",
+          "score": 5,
+          "summary": "This domain publishes a null MX record: it accepts no email. Sender authentication gaps: no SPF and no DMARC record. DKIM was looked up on the \"default\" selector only.",
+          "details": {
+            "mxRecords": [],
+            "spf": null,
+            "dmarc": null,
+            "dkim": null,
+            "mailAcceptance": {
+              "schema": 1,
+              "domain": "nullmx.test",
+              "verdict": "no",
+              "retryable": false,
+              "dns_status": "NULL_MX",
+              "basis": "null_mx",
+              "mx_records": [],
+              "fallback": {
+                "status": "not_needed",
+                "a": null,
+                "aaaa": null
+              },
+              "lookup_error": null,
+              "checked_at": "2026-12-28T08:48:49.218Z",
+              "cached": false,
+              "mailbox_checked": false
+            },
+            "authLookup": {
+              "spf": "none",
+              "dmarc": "none",
+              "dkim": "none"
+            },
+            "scoreEvidence": {
+              "mx": "none",
+              "spf": "none",
+              "dmarc": "none",
+              "dkim": "none"
+            },
+            "scoreRange": {
+              "min": 5,
+              "max": 5
+            },
+            "scoreComplete": true
+          },
+          "recommendations": [
+            "Remove addresses at this domain from your list: the domain declares that it accepts no email (null MX).",
+            "Add an SPF record to authenticate your sending domain",
+            "Add a DMARC record to protect against spoofing",
+            "Configure DKIM signing for your sending domain"
+          ]
+        },
+        {
+          "key": "blacklistMonitor",
+          "title": "Blacklist Monitor",
+          "status": "warning",
+          "score": 50,
+          "summary": "No sending IP provided — blacklist check skipped",
+          "details": {},
+          "recommendations": [
+            "Provide your sending IP address for reputation monitoring"
+          ]
+        },
+        {
+          "key": "listRisk",
+          "title": "List Risk",
+          "status": "healthy",
+          "score": 100,
+          "summary": "Lead looks like a quality B2B contact",
+          "details": {
+            "roleBased": false,
+            "freeProvider": false,
+            "disposable": false,
+            "hasPersonalisation": true
+          },
+          "recommendations": []
+        }
+      ],
+      "note": "Sign up for full SMTP verification + 5 intelligence addons"
+    }
+  }
+}

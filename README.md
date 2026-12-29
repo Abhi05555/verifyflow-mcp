@@ -9,7 +9,7 @@ email setup with [VerifyFlow](https://veriflowb2b.com). It runs locally over std
 |---|---|---|
 | `verify_email` | Verifies one address: classification, reason, reason code, risk flags (role, disposable, spam trap, low quality), evidence and credits used. | 1 credit for SAFE, CATCH_ALL or DEAD. UNKNOWN is not charged; errors are not charged unless `charge_state` is `"unknown"`. |
 | `verify_emails` | Verifies up to 100 addresses per call, one API check each, within your account's rate limits. Returns per-address results, totals and credits actually used. | Same rule, per address. |
-| `check_domain` | Free DNS check: MX, SPF, DMARC (with policy), DKIM (default selector), domain health score, free-provider and disposable indicators, sending recommendation. | Free. No API key needed. |
+| `check_domain` | Free DNS check: whether the domain accepts email (mail routing), MX, SPF, DMARC (with policy), DKIM (default selector), domain health score, free-provider and disposable indicators, sending recommendation. Never checks a mailbox. | Free. No API key needed. |
 
 `verify_emails` is for short lists. For CSV files or large lists, use Bulk Verification in the
 [VerifyFlow app](https://app.veriflowb2b.com).
@@ -17,24 +17,50 @@ email setup with [VerifyFlow](https://veriflowb2b.com). It runs locally over std
 ## Requirements
 
 - Node.js 22 or later.
-- A VerifyFlow account with credits and the current Terms accepted.
-- An API key: in the app, open **Settings → Developer → Create key**. The full key (`vf_live_…`) is shown once.
+- For `verify_email` and `verify_emails`: a VerifyFlow account with credits and the current Terms accepted, and an
+  API key (in the app, **Settings → Developer → Create key**; the full key `vf_live_…` is shown once).
+- `check_domain` needs no account and no key. Without a key the server starts with only `check_domain` usable.
 
 ## Install
 
-Set the key once in your shell, so it is not typed into commands or kept in shell history:
+Keep the key out of commands, shell history and repositories. Read it into an environment variable first, with the
+command for your shell (the key is not echoed while you type or paste it):
 
 ```bash
+# bash
 read -rsp 'VerifyFlow API key: ' VERIFYFLOW_API_KEY && export VERIFYFLOW_API_KEY && echo
 ```
 
-**Claude Code**
+```zsh
+# zsh (macOS default): bash's "read -p" does not work in zsh
+read -rs 'VERIFYFLOW_API_KEY?VerifyFlow API key: ' && export VERIFYFLOW_API_KEY && echo
+```
+
+```powershell
+# PowerShell 7+
+$env:VERIFYFLOW_API_KEY = Read-Host 'VerifyFlow API key' -MaskInput
+# Windows PowerShell 5.1
+$s = Read-Host 'VerifyFlow API key' -AsSecureString; $env:VERIFYFLOW_API_KEY = [System.Net.NetworkCredential]::new('', $s).Password
+```
+
+**Claude Code** (stores the key in your user-level `~/.claude.json`, readable only by you):
 
 ```bash
 claude mcp add verifyflow -e VERIFYFLOW_API_KEY="$VERIFYFLOW_API_KEY" -- npx -y verifyflow-mcp
 ```
 
-**Claude Desktop**: Settings → Developer → Edit Config, add the server, then restart Claude Desktop.
+On Windows (PowerShell), quote the separator so PowerShell passes it on:
+
+```powershell
+claude mcp add verifyflow -e VERIFYFLOW_API_KEY="$env:VERIFYFLOW_API_KEY" "--" npx -y verifyflow-mcp
+```
+
+Do not use `--scope project` with a key: that writes it to `.mcp.json`, a file meant to be committed.
+
+**Claude Desktop**: open Settings → Developer → Edit Config, add the server below, save, then quit Claude Desktop
+completely and start it again. The file is `%APPDATA%\Claude\claude_desktop_config.json` on Windows and
+`~/Library/Application Support/Claude/claude_desktop_config.json` on macOS. The key is stored there in plain text,
+readable by your user account; do not share or sync that file.
 
 ```json
 {
@@ -48,8 +74,10 @@ claude mcp add verifyflow -e VERIFYFLOW_API_KEY="$VERIFYFLOW_API_KEY" -- npx -y 
 }
 ```
 
-**Cursor**: add the same `mcpServers` entry to `~/.cursor/mcp.json`. Use the global file rather than a
-project's `.cursor/mcp.json`, so the key is never committed to a repository.
+For `check_domain` only, leave out the `env` block. Step-by-step Windows instructions: [docs/WINDOWS.md](docs/WINDOWS.md).
+
+**Cursor**: add the same `mcpServers` entry to your global `mcp.json` (`~/.cursor/mcp.json`; on Windows
+`%USERPROFILE%\.cursor\mcp.json`), not to a project's `.cursor/mcp.json`, so the key is never committed.
 
 **Other MCP clients**: command `npx`, arguments `-y verifyflow-mcp`, and `VERIFYFLOW_API_KEY` in the environment.
 
@@ -132,14 +160,32 @@ replay window. A key used after that window counts as a new check.
 - **The blacklist is not checked** by the free check and is reported as `checked: false`. The API's
   `overall_score` still averages in a fixed 50/100 for it, so it cannot exceed about 83 and never returns
   "SAFE TO SEND".
-- The check looks at DNS only. Use `verify_email` to check whether a mailbox exists.
-- Free checks are limited to 30 per minute per IP address.
+- The check looks at DNS only. Use `verify_email` to check whether a mailbox exists. A domain check is never
+  permission to send (`permission_to_send: false`).
+- **Read `sending_recommendation.status_text` first.** `decision` is passed through exactly as VerifyFlow returns it;
+  the other fields say how far to trust it:
+
+  | Situation | `status_text` | `overall_score` | What to do |
+  |---|---|---|---|
+  | A DNS lookup did not finish (`decision_provisional: true`) | `Check incomplete — retry later` | `null`, `score_withheld_reason: "check_incomplete"` | Retry after 1, 5 and 15 minutes (`retry`). Never treat the domain as unable to receive email. |
+  | DNS confirms the domain accepts no email (`score_applicable: false`) | `Does not receive email: …` | `null`, `score_withheld_reason: "confirmed_no_mail"` | Remove the domain from sending lists. |
+  | Disposable domain (`decision_basis: "disposable"`) | `DO NOT SEND: disposable …` | as received | A risk policy, not a delivery failure. |
+  | Some SPF/DMARC/DKIM lookups did not finish (`score_complete: false`) | `<decision> (Score incomplete)` | lower bound (`score_range.min`) | Never decide from `score_range.max`; retry later for the full score. |
+  | Otherwise | the decision | the score (`score_status: "complete"`) | Verify individual addresses before sending. |
+
+- `mail_routing` reports VerifyFlow's mail-acceptance evidence (`verdict` yes / no / maybe / unknown, `dns_status`,
+  `basis`, `retryable`). Only `verdict: "no"` means the domain cannot receive email.
+- Free checks are limited per client IP address (currently 20 per minute and 200 per day), shared by everything on
+  the same network. This server paces them (10 per minute by default) and, after a daily-limit answer, stops sending
+  until 00:00 UTC. Errors: `rate_limited` (retry after `retry_after_seconds`), `daily_limit_reached` (not retryable
+  until 00:00 UTC), `busy`, `guest_paused`, and `local_rate_limited` (refused by this server's pacer; nothing sent).
 
 ## Configuration
 
 | Variable | Default | Notes |
 |---|---|---|
-| `VERIFYFLOW_API_KEY` | none | Required for `verify_email` and `verify_emails`. |
+| `VERIFYFLOW_API_KEY` | none | Required for `verify_email` and `verify_emails`; not needed for `check_domain`. |
+| `VERIFYFLOW_DOMAIN_CHECKS_PER_MINUTE` | 10 | 1–20. Pace of free `check_domain` calls from this process. |
 | `VERIFYFLOW_TIME_BUDGET_SECONDS` | 45 | 10–3600. See the client guidance above. |
 | `VERIFYFLOW_MAX_PER_MINUTE` | 50 | 1–60. The API allows 60 per minute per account; the default leaves headroom for the app. |
 | `VERIFYFLOW_MAX_CONCURRENCY` | 5 | 1–5, the API's per-account limit. |

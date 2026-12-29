@@ -8,20 +8,20 @@
     "url": "https://github.com/Abhi05555/verifyflow-mcp",
     "source": "github"
   },
-  "version": "0.1.1",
+  "version": "0.1.2",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "verifyflow-mcp",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "runtimeHint": "npx",
       "transport": { "type": "stdio" },
       "environmentVariables": [
         {
           "name": "VERIFYFLOW_API_KEY",
-          "description": "VerifyFlow API key (Settings > Developer in app.veriflowb2b.com). Needed for email verification; the domain check works without it.",
-          "isRequired": true,
+          "description": "VerifyFlow API key (Settings > Developer in app.veriflowb2b.com). Needed for verify_email and verify_emails; check_domain works without it.",
+          "isRequired": false,
           "isSecret": true,
           "format": "string"
         },
