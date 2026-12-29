@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.1.2
+
+Compatibility with VerifyFlow's mail-acceptance contract v3.2 for `check_domain`, correct handling of usage
+limits, and safer installation instructions. Paid verification, billing, replay, idempotency and authentication
+are unchanged.
+
+- `check_domain`: new `mail_routing` (verdict yes / no / maybe / unknown, `dns_status`, `basis`, `retryable`,
+  MX records, address fallback). An unrecognised or malformed value is reported as "cannot determine".
+- `check_domain`: `sending_recommendation` passes `decision_basis`, `decision_provisional`, `score_applicable`,
+  `score_complete`, `score_range` and `score_unavailable` through unchanged, and adds `status_text`, `rule`,
+  `score_status` (complete / incomplete / withheld / not_reported), `score_withheld_reason` and
+  `permission_to_send: false`. The raw `decision` is never changed.
+- `check_domain`: when a DNS lookup did not finish, the result reads "Check incomplete — retry later", the score is
+  withheld and a retry plan (1, 5, 15 minutes) is given. Before, the agent saw a final-looking "DO NOT SEND" and a
+  score.
+- `check_domain`: when DNS confirms the domain accepts no email, the score is withheld (`confirmed_no_mail`).
+- `check_domain`: an incomplete score is flagged as a lower bound, and SPF / DMARC / DKIM lookups that did not
+  finish are reported as `unavailable` rather than missing.
+- `check_domain`: limit errors use the server's codes: `rate_limited`, `daily_limit_reached` (not retryable until
+  00:00 UTC; further calls are refused locally until then), `busy` and `guest_paused`. The old fixed "30 per
+  minute" text is gone. Free checks are paced to 10 per minute per process
+  (`VERIFYFLOW_DOMAIN_CHECKS_PER_MINUTE`, 1–20), because the server's per-IP limits are shared by everything on
+  the same network.
+- `verify_email` / `verify_emails`: `daily_limit_reached`, `monthly_credit_cap`, `too_many_auth_failures`,
+  `api_paused` and account suspension / deactivation stop the batch at once, reported as not charged, with
+  `retry_after_seconds` and `scope`. Before, a daily limit was retried. A 429 with a wait over one hour is treated
+  as an exhausted quota even without a known code. The `rate_limited` text now states the server's actual limit.
+- Replayed results label `credits_remaining` as the balance at the original check (`credits_remaining_as_of`);
+  a batch's `credits.remaining` uses fresh results only.
+- Docs: key prompts for bash, zsh and PowerShell (the old bash-only prompt failed in zsh and could leave the key
+  in shell history), a warning against `--scope project` with a key, Windows instructions (`docs/WINDOWS.md`) and
+  a demonstration (`docs/DEMO.md`). `server.json` no longer marks the key as required: `check_domain` works without it.
+
 ## 0.1.1
 
 Security and billing-accuracy fixes. No new features; tool names, inputs and results are unchanged apart

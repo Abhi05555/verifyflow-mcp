@@ -17,6 +17,11 @@ export const DEFAULT_TIME_BUDGET_SECONDS = 45;
 export const MIN_TIME_BUDGET_SECONDS = 10;
 export const MAX_TIME_BUDGET_SECONDS = 3600;
 
+// /guest-check allows 20 checks per minute and 200 per day per client IP address, shared by every
+// caller behind that address. The default pace leaves room for others on the same network.
+export const GUEST_MAX_PER_MINUTE = 20;
+export const DEFAULT_DOMAIN_CHECKS_PER_MINUTE = 10;
+
 export interface Config {
   apiKey: string | null;
   apiUrl: string;
@@ -26,6 +31,8 @@ export interface Config {
   maxConcurrency: number;
   /** Default seconds a tool call may run before returning what it has (MCP hosts stop long calls). */
   timeBudgetSeconds: number;
+  /** Free domain checks this process starts per minute (the server allows 20/min and 200/day per IP). */
+  domainChecksPerMinute: number;
 }
 
 export class ConfigError extends Error {}
@@ -75,5 +82,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxPerMinute: intFromEnv(env, 'VERIFYFLOW_MAX_PER_MINUTE', 50, 1, SERVER_MAX_PER_MINUTE),
     maxConcurrency: intFromEnv(env, 'VERIFYFLOW_MAX_CONCURRENCY', SERVER_MAX_CONCURRENCY, 1, SERVER_MAX_CONCURRENCY),
     timeBudgetSeconds: intFromEnv(env, 'VERIFYFLOW_TIME_BUDGET_SECONDS', DEFAULT_TIME_BUDGET_SECONDS, MIN_TIME_BUDGET_SECONDS, MAX_TIME_BUDGET_SECONDS),
+    domainChecksPerMinute: intFromEnv(env, 'VERIFYFLOW_DOMAIN_CHECKS_PER_MINUTE', DEFAULT_DOMAIN_CHECKS_PER_MINUTE, 1, GUEST_MAX_PER_MINUTE),
   };
 }

@@ -11,7 +11,7 @@ import {
 } from './verify.js';
 
 export const SERVER_NAME = 'verifyflow';
-export const SERVER_VERSION = '0.1.1';
+export const SERVER_VERSION = '0.1.2';
 export const MAX_BATCH = 100;
 
 const IDEMPOTENCY_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
@@ -25,7 +25,13 @@ export interface Deps {
 }
 
 /** Shared per process: every tool call and every connection draws on one rate limit and one concurrency pool. */
-export interface Shared { api: VerifyFlowApi; pacing: Pacing; config: Config }
+export interface Shared {
+  api: VerifyFlowApi; pacing: Pacing; config: Config;
+  /** Paces free domain checks; the server's per-IP limits are shared with everything on this IP. */
+  domainLimiter: RateLimiter;
+  /** After a daily-limit answer, no further free check is sent before this time (ms). */
+  guest: { blockedUntil: number };
+}
 
 export function createShared(deps: Deps): Shared {
   const now = deps.now ?? Date.now;
@@ -33,6 +39,8 @@ export function createShared(deps: Deps): Shared {
   const { config } = deps;
   return {
     config,
+    domainLimiter: new RateLimiter(config.domainChecksPerMinute, now, sleep),
+    guest: { blockedUntil: 0 },
     api: new VerifyFlowApi({ apiUrl: config.apiUrl, apiKey: config.apiKey, requestTimeoutMs: config.requestTimeoutMs, fetch: deps.fetch }),
     pacing: {
       cache: new ResultCache(),
@@ -60,7 +68,7 @@ export function normalizeDomain(input: string): string | null {
 }
 
 export function createServer(shared: Shared): McpServer {
-  const { api, pacing, config } = shared;
+  const { api, pacing, config, domainLimiter, guest } = shared;
   const budgetSchema = z.number().int().min(MIN_TIME_BUDGET_SECONDS).max(MAX_TIME_BUDGET_SECONDS).optional()
     .describe(`Seconds this call may run before returning what it has (default ${config.timeBudgetSeconds}). Raise it only if your MCP client allows longer tool calls.`);
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION });
@@ -161,8 +169,9 @@ export function createServer(shared: Shared): McpServer {
         totals[r.classification] = (totals[r.classification] ?? 0) + 1;
         consumed += r.billing.credits_consumed;
         if (r.billing.idempotent_replay && r.billing.charged) replayedCharged++;
-        // Responses finish out of order; the lowest balance seen is the most recent one.
-        if (r.billing.credits_remaining !== null) remaining = remaining === null ? r.billing.credits_remaining : Math.min(remaining, r.billing.credits_remaining);
+        // Responses finish out of order; the lowest balance seen is the most recent one. A replay reports
+        // the balance at its original check, so it never counts as more recent.
+        if (r.billing.credits_remaining !== null && !r.billing.idempotent_replay) remaining = remaining === null ? r.billing.credits_remaining : Math.min(remaining, r.billing.credits_remaining);
         const { idempotency_key: _k, request_id: _r, ...rest } = r;
         return { status: 'verified' as const, ...rest };
       }
@@ -211,9 +220,15 @@ export function createServer(shared: Shared): McpServer {
   server.registerTool('check_domain', {
     title: 'Check a domain\'s email setup (free)',
     description:
-      'Free DNS-based check of a domain: MX, SPF, DMARC (with policy) and DKIM (default selector only), a domain health score, ' +
-      'free-provider and disposable-domain indicators, and VerifyFlow\'s sending recommendation. Uses no credits and does not check ' +
-      'whether any mailbox exists (use verify_email for that). The blacklist check is not run by this free check and is reported as not checked.',
+      'Free DNS-based check of a domain: mail routing (whether the domain accepts email: yes, no, maybe or unknown), MX, SPF, DMARC (with policy) ' +
+      'and DKIM (default selector only), a domain health score, free-provider and disposable-domain indicators, and VerifyFlow\'s sending ' +
+      'recommendation. Uses no credits and never checks whether a mailbox exists (use verify_email for that), so it is never permission to send. ' +
+      'Read sending_recommendation.status_text first. "Check incomplete — retry later" (decision_provisional: true) means a DNS lookup did not ' +
+      'finish: the raw decision is not final, overall_score is withheld, and the domain must be retried later (1, 5, 15 minutes), not treated as ' +
+      'unable to receive email. When the domain is confirmed not to receive email (score_applicable: false) the score is withheld too. ' +
+      'score_status "incomplete" means some lookups did not complete and overall_score is only a lower bound. The raw decision is always ' +
+      'passed through unchanged. Free checks are limited per IP address (shared with everything on the same network); this server paces them, ' +
+      'so do not loop over long domain lists. The blacklist check is not run and is reported as not checked.',
     inputSchema: z.object({
       domain: z.string().min(1).max(320).describe('A domain such as acme.com. An email address is also accepted; then its domain is checked and the address\'s role-based signal is included.'),
     }),
@@ -225,9 +240,27 @@ export function createServer(shared: Shared): McpServer {
     const host = normalizeDomain(isEmail ? input.slice(at + 1) : input);
     if (!host) return fail({ status: 'error', error: { code: 'invalid_domain', message: 'Give a domain like acme.com (or an email address).' } });
     const target = isEmail ? { email: `${input.slice(0, at)}@${host}` } : { domain: host };
+    const limitError = (code: string, message: string, retryAfterMs: number, retryable: boolean) =>
+      fail({ status: 'error', domain: host, error: { code, message, retryable, retry_after_seconds: Math.max(1, Math.ceil(retryAfterMs / 1000)), credits_consumed: 0 } });
+    if (pacing.now() < guest.blockedUntil) {
+      return limitError('daily_limit_reached', 'The daily limit for free domain checks from this IP address is used up (resets 00:00 UTC). No request was sent.',
+        guest.blockedUntil - pacing.now(), false);
+    }
     try {
+      try {
+        await domainLimiter.acquire(ctx.mcpReq.signal, pacing.now() + config.timeBudgetSeconds * 1000);
+      } catch (e) {
+        if (!(e instanceof BudgetExceededError)) throw e;
+        return limitError('local_rate_limited', `This server paces free domain checks to ${config.domainChecksPerMinute} per minute (VERIFYFLOW_DOMAIN_CHECKS_PER_MINUTE) so others on the same IP address keep their share. No request was sent; call again shortly.`,
+          60_000, true);
+      }
       const res = await api.guestCheck(target, ctx.mcpReq.signal);
-      if (!res.ok) return fail({ status: 'error', domain: host, error: { code: res.code, message: res.message, ...(res.retryAfterMs ? { retry_after_seconds: Math.ceil(res.retryAfterMs / 1000) } : {}) } });
+      if (!res.ok) {
+        if (res.code === 'daily_limit_reached' && res.retryAfterMs) guest.blockedUntil = pacing.now() + res.retryAfterMs;
+        return fail({ status: 'error', domain: host, error: { code: res.code, message: res.message,
+          ...(typeof res.retryable === 'boolean' ? { retryable: res.retryable } : {}),
+          ...(res.retryAfterMs ? { retry_after_seconds: Math.ceil(res.retryAfterMs / 1000) } : {}) } });
+      }
       return ok({ status: 'checked', ...shapeDomainCheck(res.body, host, isEmail) });
     } catch (e) {
       if (e instanceof CancelledError) return fail({ status: 'error', domain: host, error: { code: 'cancelled', message: 'Cancelled.' } });
