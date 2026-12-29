@@ -79,7 +79,8 @@ export function shapeVerification(rawBody: Record<string, unknown>, idempotencyK
     idempotency_key: idempotencyKey,
   };
   if (includeEvidence) {
-    out.evidence = pick(b, ['provider', 'catchall', 'health_score', 'confidence', 'decision', 'explanation',
+    // decision_basis: "disposable" marks DO_NOT_SEND as a risk policy, not a delivery verdict.
+    out.evidence = pick(b, ['provider', 'catchall', 'health_score', 'confidence', 'decision', 'decision_basis', 'explanation',
       'is_role_address', 'is_spam_trap', 'is_trap', 'trap_reason', 'ai_status', 'plausibility_verdict',
       'plausibility_confidence', 'control_evidence', 'legacy_bucket', 'category_label', 'status', 'details']);
   }

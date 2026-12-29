@@ -16,7 +16,7 @@ for (const [k, v] of Object.entries(appFixture)) CASES[`fixture:${k}`] = v;
 for (const [k, v] of Object.entries(acceptance)) { assert.equal(v.http_status, 200); CASES[`acceptance:${k}`] = v.response; }
 const clone = (o: unknown) => JSON.parse(JSON.stringify(o));
 
-// Expected shaping per case: handoff v3.2 §4 (display) + v3.1/v3.2 §5 (MCP).
+// Expected shaping per case, from the contract v3.2 display rules.
 type Exp = { rule: string; score: number | null; withheld: string | null; status: string; text: RegExp };
 const W_NO = { score: null, withheld: 'confirmed_no_mail', status: 'withheld', rule: 'R1', text: /^Does not receive email/ };
 const W_INC = { score: null, withheld: 'check_incomplete', status: 'withheld', rule: 'R3', text: new RegExp(`^${CHECK_INCOMPLETE_TEXT}$`) };

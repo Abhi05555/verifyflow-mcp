@@ -27,6 +27,8 @@ are unchanged.
   `api_paused` and account suspension / deactivation stop the batch at once, reported as not charged, with
   `retry_after_seconds` and `scope`. Before, a daily limit was retried. A 429 with a wait over one hour is treated
   as an exhausted quota even without a known code. The `rate_limited` text now states the server's actual limit.
+- `verify_email` / `verify_emails` evidence includes `decision_basis` (`"disposable"` marks DO_NOT_SEND as a risk
+  policy, not a delivery failure).
 - Replayed results label `credits_remaining` as the balance at the original check (`credits_remaining_as_of`);
   a batch's `credits.remaining` uses fresh results only.
 - Docs: key prompts for bash, zsh and PowerShell (the old bash-only prompt failed in zsh and could leave the key

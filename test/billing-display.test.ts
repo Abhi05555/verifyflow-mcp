@@ -40,3 +40,19 @@ test('check_domain: domain_health.score is labelled as a different number from o
     assert.match(data.domain_health.score_scope, /different number from sending_recommendation\.overall_score/);
   } finally { await close(); }
 });
+
+test('verify_email: a disposable address keeps decision_basis "disposable" (risk policy) and an UNKNOWN is not charged', async () => {
+  const { client, close } = await connect((c) => json(200, verdict(c.body.email, 'UNKNOWN', {
+    reason_code: 'disposable_domain', decision: 'DO_NOT_SEND', decision_basis: 'disposable',
+    risk_flags: { role: false, disposable: true, spam_trap: false, low_quality: null } })));
+  try {
+    const { data } = await call(client, 'verify_email', { email: 'jane@mailinator.example' });
+    assert.equal(data.classification, 'UNKNOWN');
+    assert.equal(data.reason_code, 'disposable_domain');
+    assert.equal(data.evidence.decision, 'DO_NOT_SEND');
+    assert.equal(data.evidence.decision_basis, 'disposable');
+    assert.equal(data.risk_flags.disposable, true);
+    assert.equal(data.billing.charged, false);
+    assert.equal(data.billing.credits_consumed, 0);
+  } finally { await close(); }
+});
