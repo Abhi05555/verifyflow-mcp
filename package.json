@@ -51,12 +51,12 @@
     "prepublishOnly": "npm test && npm run check:release"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "2.5.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "2.5.0",
+    "@modelcontextprotocol/client": "2.6.0",
     "@types/node": "22.20.8",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }
